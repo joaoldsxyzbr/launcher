@@ -52,6 +52,10 @@ def executar():
     tocar(botao("Ocultar"))
     texto("FAVORITOS")
     assert not any(no.get("text") == APELIDO for no in arvore().iter("node")), "App oculto na home"
+    adb("shell", "am", "force-stop", APP.split("/")[0])
+    carregar_inicio()
+    assert not any(no.get("text") == APELIDO for no in arvore().iter("node")), "Ocultação não persistiu"
+    assert adb("shell", "pm", "path", "com.android.chrome").startswith(b"package:"), "App não está instalado"
     for termo in ("navegador", "chrome"):
         buscar(termo)
         texto("Nenhum aplicativo encontrado.")
