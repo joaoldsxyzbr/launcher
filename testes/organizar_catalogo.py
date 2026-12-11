@@ -1,0 +1,65 @@
+"""Verifica apelidos e apps ocultos após previa_android.py no mesmo emulador."""
+from previa_android import APP, adb, arvore, centro, deslizar, encontrar, texto, tocar, voltar
+
+APELIDO = "Navegador Teste"
+
+
+def carregar_inicio():
+    adb("shell", "am", "start", "-W", "-n", APP)
+    texto("FAVORITOS")
+
+
+def menu():
+    tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "menu"))
+
+
+def toque_longo(nome):
+    x, y = centro(texto(nome))
+    deslizar(x, y, x, y, 850)
+
+
+def buscar(termo):
+    menu()
+    tocar(texto("Pesquisar aplicativos"))
+    tocar(encontrar(lambda n: n.get("class") == "android.widget.EditText", "campo de pesquisa"))
+    adb("shell", "input", "text", termo)
+
+
+def executar():
+    carregar_inicio()
+    toque_longo("Chrome")
+    tocar(texto("Renomear no launcher"))
+    tocar(texto("Salvar"))
+    texto("Use entre 1 e 40 caracteres e uma única linha.")
+    campo = encontrar(lambda n: n.get("class") == "android.widget.EditText", "campo do apelido")
+    tocar(campo)
+    adb("shell", "input", "text", APELIDO.replace(" ", "%s"))
+    tocar(texto("Salvar"))
+    texto(APELIDO)
+    adb("shell", "am", "force-stop", APP.split("/")[0])
+    carregar_inicio()
+    texto(APELIDO)
+    buscar("chrome")
+    texto(APELIDO)
+    carregar_inicio()
+    toque_longo(APELIDO)
+    tocar(texto("Ocultar do launcher"))
+    tocar(texto("Ocultar"))
+    texto("FAVORITOS")
+    assert not any(no.get("text") == APELIDO for no in arvore().iter("node")), "App oculto na home"
+    for termo in ("navegador", "chrome"):
+        buscar(termo)
+        texto("Nenhum aplicativo encontrado.")
+        carregar_inicio()
+    menu()
+    tocar(texto("Apps ocultos"))
+    tocar(texto(APELIDO))
+    texto(APELIDO)
+    toque_longo(APELIDO)
+    tocar(texto("Renomear no launcher"))
+    tocar(texto("Remover apelido"))
+    texto("Chrome")
+
+
+if __name__ == "__main__":
+    executar()
