@@ -210,11 +210,11 @@ class Inicio : Activity() {
         faixaBusca = View(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         raiz.addView(faixaBusca, LinearLayout.LayoutParams(-1,dp(28)))
         setContentView(janela)
-        if (Build.VERSION.SDK_INT >= 34 && prefs.getBoolean("mostrar_papel_de_parede", false)) {
+        if (Build.VERSION.SDK_INT >= 34) {
             // A superfície translúcida não muda sozinha a oclusão da Activity no WindowManager.
             janela.post {
                 if (!isFinishing && !isDestroyed && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)) {
-                    setTranslucent(true)
+                    setTranslucent(prefs.getBoolean("mostrar_papel_de_parede", false))
                     atualizarFundoDoLauncher()
                 }
             }
@@ -1023,6 +1023,8 @@ class Inicio : Activity() {
             startActivity(intent)
             val novos = (listOf(app.chave) + ordem("recentes").filterNot { it == app.chave }).take(12)
             prefs.edit().putString("recentes",novos.joinToString("\n")).apply()
+            // Em vários aparelhos, Home apenas traz o launcher para frente, sem emitir novo Intent.
+            if (tela != Tela.INICIO) trocar(Tela.INICIO)
         } catch (_: android.content.ActivityNotFoundException) {
             avisoApp()
         } catch (_: SecurityException) { avisoApp() }

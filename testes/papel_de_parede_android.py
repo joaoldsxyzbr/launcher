@@ -90,8 +90,13 @@ def executar():
     assert amostra() != base, "Papel de parede não persistiu"
     menu()
     tocar(texto("Ocultar papel de parede"))
-    time.sleep(1)
-    assert amostra() == base, "Desativar não restaurou o fundo original"
+    inicio()
+    for _ in range(12):
+        restaurado = amostra()
+        if restaurado == base:
+            break
+        time.sleep(0.25)
+    assert restaurado == base, f"Desativar não restaurou o fundo original: {restaurado}"
     reiniciar()
     assert amostra() == base, "Fundo original não persistiu"
     print("Papel de parede, contraste de fundo e persistência conferidos.", flush=True)
