@@ -3,7 +3,9 @@ package br.com.joaolds.launcher
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.role.RoleManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Color
@@ -15,6 +17,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
+import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -237,8 +241,11 @@ class Inicio : Activity() {
         cabecalho.addView(marca)
         when (nova) {
             Tela.INICIO -> {
-                tituloHora = rotulo("",68f,texto,true).apply { includeFontPadding = false; letterSpacing = -.035f }
-                tituloData = rotulo("",16f,suave,false)
+                tituloHora = atalhoDoInicio(68f, texto, true, ::abrirAlarmes).apply {
+                    includeFontPadding = false
+                    letterSpacing = -.035f
+                }
+                tituloData = atalhoDoInicio(16f, suave, false, ::abrirAgenda)
                 cabecalho.addView(tituloHora, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(12) })
                 cabecalho.addView(tituloData, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(18) })
                 atualizarHora()
@@ -290,9 +297,58 @@ class Inicio : Activity() {
 
     private fun atualizarHora() {
         val agora = Date()
-        tituloHora?.text = SimpleDateFormat("HH:mm",pt).format(agora)
-        tituloData?.text = SimpleDateFormat("EEEE, d 'de' MMMM",pt).format(agora)
-            .replaceFirstChar { it.titlecase(pt) }
+        tituloHora?.apply {
+            val hora = SimpleDateFormat("HH:mm",pt).format(agora)
+            text = hora
+            contentDescription = "$hora. Abrir alarmes"
+        }
+        tituloData?.apply {
+            val data = SimpleDateFormat("EEEE, d 'de' MMMM",pt).format(agora)
+                .replaceFirstChar { it.titlecase(pt) }
+            text = data
+            contentDescription = "$data. Abrir agenda"
+        }
+    }
+
+    private fun atalhoDoInicio(tamanho: Float, cor: Int, forte: Boolean, abrir: () -> Unit) =
+        rotulo("", tamanho, cor, forte).apply {
+            minHeight = dp(48)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            isFocusable = true
+            setOnClickListener { abrir() }
+            val valor = android.util.TypedValue()
+            if (theme.resolveAttribute(android.R.attr.selectableItemBackground, valor, true)) {
+                setBackgroundResource(valor.resourceId)
+            }
+        }
+
+    private fun abrirAlarmes() = tentarAtalho(
+        "Não há um app disponível para mostrar os alarmes.",
+        Intent(AlarmClock.ACTION_SHOW_ALARMS),
+    )
+
+    private fun abrirAgenda() {
+        val hoje = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+        ContentUris.appendId(hoje, System.currentTimeMillis())
+        tentarAtalho(
+            "Não há um app de agenda disponível.",
+            Intent(Intent.ACTION_VIEW, hoje.build()),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
+        )
+    }
+
+    private fun tentarAtalho(mensagem: String, vararg opcoes: Intent) {
+        for (intent in opcoes) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Alguns aparelhos não têm app para esta ação.
+            } catch (_: SecurityException) {
+                // Um app do fabricante pode restringir a atividade.
+            }
+        }
+        Toast.makeText(this, mensagem, Toast.LENGTH_SHORT).show()
     }
 
     private fun ordem(campo: String): List<String> =
