@@ -506,6 +506,12 @@ class Inicio : Activity() {
         val primeira = lista.firstVisiblePosition
         val ancora = if (naLista) linhas.getOrNull(primeira) else null
         val deslocamento = lista.getChildAt(0)?.top?.minus(lista.paddingTop) ?: 0
+        // Em modo teclado, setSelectionFromTop também altera a seleção, não só a rolagem.
+        val selecionada = if (naLista && !lista.isInTouchMode) {
+            val chave = linhas.getOrNull(lista.selectedItemPosition)?.app?.chave
+            val topo = lista.selectedView?.top
+            if (chave != null && topo != null) chave to (topo - lista.paddingTop) else null
+        } else null
         catalogo = novo
         atualizarLinhas()
         if (naLista && letraAposLayout == null && linhas.isNotEmpty()) {
@@ -513,7 +519,13 @@ class Inicio : Activity() {
             val posicao = ancora?.app?.chave?.let(novo.visivel.posicoes::get)
                 ?: ancora?.titulo?.let(secoes::get)
                 ?: primeira.coerceIn(0, linhas.lastIndex)
-            lista.setSelectionFromTop(letraAtiva ?: posicao, if (letraAtiva != null) 0 else deslocamento)
+            val posicaoSelecionada = selecionada?.first?.let(novo.visivel.posicoes::get)
+            when {
+                letraAtiva != null -> lista.setSelectionFromTop(letraAtiva, 0)
+                posicaoSelecionada != null && selecionada != null ->
+                    lista.setSelectionFromTop(posicaoSelecionada, selecionada.second)
+                else -> lista.setSelectionFromTop(posicao, deslocamento)
+            }
         }
     }
 
