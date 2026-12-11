@@ -34,9 +34,21 @@ def texto(valor):
     return encontrar(lambda n: n.get("text") == valor, valor)
 
 
-def tocar(no):
+def centro(no):
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", no["bounds"]))
-    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def tocar(no):
+    adb("shell", "input", "tap", *map(str, centro(no)))
+
+
+def deslizar(x, y, xf, yf):
+    adb("shell", "input", "swipe", *map(str, (x, y, xf, yf, 420)))
+
+
+def voltar():
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
 
 def capturar(nome):
@@ -53,26 +65,39 @@ def executar():
     if "Error:" in inicio or "Exception" in inicio:
         raise AssertionError(inicio)
     texto("PARA COMEÇAR")
+    inicial = list(arvore().iter("node"))
+    assert not any(n.get("text") in {"Início", "Apps", "Busca"} for n in inicial), "Barra antiga segue visível"
     capturar("01-tela-inicial.png")
-    tocar(texto("Apps"))
+    letras = [n.attrib for n in inicial if n.get("content-desc", "").startswith("Ir para ")]
+    assert len(letras) >= 2, "Índice alfabético não apareceu na tela inicial"
+    x, y = centro(letras[0])
+    xf, yf = centro(letras[1])
+    deslizar(x, y, xf, yf)
     texto("Todos os apps")
-    encontrar(lambda n: n.get("content-desc", "").startswith("Ir para "), "índice alfabético")
+    alvo = letras[1]["text"]
+    nos = list(arvore().iter("node"))
+    titulos = [n.get("text") for n in nos
+               if len(n.get("text", "")) == 1 and not n.get("content-desc")]
+    assert titulos and titulos[0] == alvo, f"Lista não saltou para {alvo}: {titulos}"
     capturar("02-apps-instalados.png")
-    tocar(texto("Busca"))
+    voltar()
+    texto("PARA COMEÇAR")
+    raiz = next(arvore().iter("node"))
+    _, _, largura, altura = map(int, re.findall(r"\d+", raiz.attrib["bounds"]))
+    deslizar(largura // 2, altura * 4 // 5, largura // 2, altura * 2 // 5)
     campo = encontrar(
         lambda n: n.get("content-desc") == "Pesquisar aplicativos"
         and n.get("class") == "android.widget.EditText",
         "campo de pesquisa",
     )
-    texto("Digite para encontrar um aplicativo.")
-    capturar("03-busca.png")
     tocar(campo)
     adb("shell", "input", "text", "zzzxqsemresultado")
     texto("Nenhum aplicativo encontrado.")
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    tocar(texto("Início"))
+    capturar("03-busca.png")
+    voltar()
+    voltar()
     texto("PARA COMEÇAR")
-    print("Navegação, índice e busca sem resultado conferidos no emulador.")
+    print("Arrastar no índice, abrir busca por gesto, filtrar e voltar conferidos.")
 
 
 if __name__ == "__main__":
