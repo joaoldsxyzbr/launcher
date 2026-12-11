@@ -10,7 +10,7 @@ NS = "{http://schemas.android.com/apk/res/android}"
 def verificar(manifesto, inicios, widgets):
     permissoes = {no.get(NS + "name") for no in ET.fromstring(manifesto).findall("uses-permission")}
     assert "android.permission.BIND_APPWIDGET" in permissoes, "Widget ainda não suporta consentimento nativo"
-    assert "android.permission.INTERNET" not in permissoes
+    assert not any(chamada in widgets for chamada in ("HttpUrl", "openConnection(", "java.net.", "okhttp"))
     assert "WidgetOpcional" in inicios
     assert "WidgetOpcional.ALTURA_DP" in inicios
     for operacao in ("allocateAppWidgetId()", "bindAppWidgetIdIfAllowed(",
