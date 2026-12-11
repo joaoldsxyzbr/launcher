@@ -80,6 +80,7 @@ class Inicio : Activity() {
     private var xInicial = 0f
     private var yInicial = 0f
     private var podeBuscar = false
+    private var podeAbrirNotificacoes = false
     private var tituloHora: TextView? = null
     private var tituloData: TextView? = null
     private var campo: EditText? = null
@@ -448,6 +449,8 @@ class Inicio : Activity() {
             xInicial = evento.x
             yInicial = evento.y
             podeBuscar = tela == Tela.INICIO && !lista.canScrollVertically(1)
+            podeAbrirNotificacoes = tela == Tela.INICIO && !lista.canScrollVertically(-1) &&
+                notificacoesConsentidas() && PainelNotificacoes.disponivel()
             ultimaLetra = null
             indice.getLocationInWindow(posIndice)
             indiceCancelado = false
@@ -509,20 +512,46 @@ class Inicio : Activity() {
             }
             return true
         }
-        if (evento.actionMasked == MotionEvent.ACTION_POINTER_DOWN) podeBuscar = false
-        if (evento.actionMasked == MotionEvent.ACTION_UP && podeBuscar && tela == Tela.INICIO) {
+        if (evento.actionMasked == MotionEvent.ACTION_POINTER_DOWN ||
+            evento.actionMasked == MotionEvent.ACTION_CANCEL) {
             podeBuscar = false
-            val inicioDoGesto = yInicial >= raiz.height * .55f
-            if (inicioDoGesto && subiuParaPesquisar(evento) && !lista.canScrollVertically(1)) {
-                val cancelar = MotionEvent.obtain(evento)
-                cancelar.action = MotionEvent.ACTION_CANCEL
-                super.dispatchTouchEvent(cancelar)
-                cancelar.recycle()
-                abrirBuscaComTeclado()
-                return true
+            podeAbrirNotificacoes = false
+        }
+        if (evento.actionMasked == MotionEvent.ACTION_UP) {
+            val buscar = podeBuscar
+            val abrirNotificacoes = podeAbrirNotificacoes
+            podeBuscar = false
+            podeAbrirNotificacoes = false
+            if (tela == Tela.INICIO) {
+                val inicioDoGesto = yInicial >= raiz.height * .55f
+                if (buscar && inicioDoGesto && subiuParaPesquisar(evento) && !lista.canScrollVertically(1)) {
+                    cancelarToque(evento)
+                    abrirBuscaComTeclado()
+                    return true
+                }
+                if (abrirNotificacoes && desceuParaNotificacoes(evento) &&
+                    !lista.canScrollVertically(-1) && notificacoesConsentidas() &&
+                    PainelNotificacoes.abrir()) {
+                    cancelarToque(evento)
+                    return true
+                }
             }
         }
         return super.dispatchTouchEvent(evento)
+    }
+
+    private fun cancelarToque(evento: MotionEvent) {
+        val cancelar = MotionEvent.obtain(evento)
+        cancelar.action = MotionEvent.ACTION_CANCEL
+        super.dispatchTouchEvent(cancelar)
+        cancelar.recycle()
+    }
+
+    private fun desceuParaNotificacoes(evento: MotionEvent): Boolean {
+        val descida = evento.y - yInicial
+        val lateral = kotlin.math.abs(evento.x - xInicial)
+        // Um movimento deliberado. Se os favoritos ainda podem voltar ao topo, rolam primeiro.
+        return descida >= dp(120) && descida > lateral * 1.7f
     }
 
     private fun subiuParaPesquisar(evento: MotionEvent): Boolean {
@@ -583,7 +612,7 @@ class Inicio : Activity() {
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia")) { _, qual ->
+            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Gesto de notificações","Sobre esta prévia")) { _, qual ->
                 if (qual == 0) trocar(Tela.APPS)
                 else if (qual == 1) trocar(Tela.BUSCA)
                 else if (qual == 2) inverterIndice()
@@ -598,10 +627,45 @@ class Inicio : Activity() {
                     }
                     startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 } else if (qual == 4) mostrarGestos()
+                else if (qual == 5) configurarNotificacoes()
                 else AlertDialog.Builder(this).setTitle("Prévia 0.1")
                     .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
                     .setPositiveButton("Fechar",null).show()
             }.show()
+    }
+
+    private fun notificacoesConsentidas(): Boolean =
+        prefs.getBoolean("gesto_notificacoes_consentido", false)
+
+    private fun configurarNotificacoes() {
+        val consentido = notificacoesConsentidas()
+        val status = if (!consentido) "O gesto está desligado."
+            else if (PainelNotificacoes.disponivel()) "O gesto está ligado."
+            else "O gesto aguarda sua autorização nas configurações do Android."
+        val dialogo = AlertDialog.Builder(this).setTitle("Gesto de notificações")
+            .setMessage(
+                "$status\n\n" +
+                "Se quiser, deslize para baixo na tela inicial para abrir o painel do Android. " +
+                "O serviço de acessibilidade do Launcher usa esse acesso só para abrir o painel " +
+                "ao seu gesto. Não lê a tela, mensagens ou notificações e não coleta nem compartilha dados.\n\n" +
+                "O Android só liga o serviço se você ativá-lo manualmente. Você pode desligá-lo " +
+                "nas configurações do Android a qualquer momento. Sem ativar nada, o gesto " +
+                "normal da barra de status continua funcionando."
+            )
+            .setNegativeButton("Fechar", null)
+            .setPositiveButton(if (consentido) "Abrir configurações" else "Aceitar e abrir configurações") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    prefs.edit().putBoolean("gesto_notificacoes_consentido", true).apply()
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(this, "Abra Acessibilidade nas configurações do Android.",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        if (consentido) dialogo.setNeutralButton("Desligar gesto") { _, _ ->
+            prefs.edit().remove("gesto_notificacoes_consentido").apply()
+        }
+        dialogo.show()
     }
 
     private fun mostrarGestos() {
@@ -611,7 +675,9 @@ class Inicio : Activity() {
                 "mesmo se houver mais favoritos abaixo. No meio da lista, deslize para rolar. " +
                 "Com um único resultado, toque em Ir no teclado para abri-lo.\n\n" +
                 "Apps: arraste ou toque nas letras da lateral. Você pode escolher o lado no menu.\n\n" +
-                "Notificações: puxe a barra de status do Android, no topo da tela.\n\n" +
+                "Notificações: puxe a barra de status do Android, no topo da tela. Para abrir " +
+                "com um gesto mais abaixo no Início, o acesso opcional pode ser configurado em " +
+                "Gesto de notificações no menu. Se os favoritos estiverem rolados, volte ao topo primeiro.\n\n" +
                 "Favoritos: segure um app para fixar, mover ou remover."
             )
             .setPositiveButton("Entendi", null)
