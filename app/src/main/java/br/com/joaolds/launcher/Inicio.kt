@@ -80,6 +80,8 @@ class Inicio : Activity() {
     }
     private var configuracoes: TelaConfiguracoes? = null
     private var configuracoesOrigemBuscaVazia = false
+    private var rotuloPacoteIcones: Pair<String, String?>? = null
+    private var consultaRotuloIcones: String? = null
     private val atualizador = AtualizadorLauncher(this)
     private val ioBackup = Executors.newSingleThreadExecutor()
     private val relogio = Handler(Looper.getMainLooper())
@@ -1174,13 +1176,16 @@ class Inicio : Activity() {
                         if (id == null) {
                             prefs.edit().remove("pacote_icones").apply()
                             invalidarIcones()
+                            configuracoes?.atualizarEstados()
                         } else io.execute {
                             val compativel = iconesPersonalizados.carregarPacote(id) != null
                             runOnUiThread {
                                 if (!isDestroyed && !isFinishing) {
                                     if (compativel) {
                                         prefs.edit().putString("pacote_icones", id).apply()
+                                        rotuloPacoteIcones = id to pacotes[opcao - 1].nome
                                         invalidarIcones()
+                                        configuracoes?.atualizarEstados()
                                     } else avisoIcone("Esse pacote não tem um mapa de ícones compatível.")
                                 }
                             }
@@ -1277,6 +1282,40 @@ class Inicio : Activity() {
         recreate()
     }
 
+    private fun estadoPacoteDeIcones(): String {
+        val id = prefs.getString("pacote_icones", null) ?: return "Ícones do Android"
+        rotuloPacoteIcones?.takeIf { it.first == id }?.let {
+            return it.second ?: "Pacote indisponível"
+        }
+        if (consultaRotuloIcones != id) {
+            consultaRotuloIcones = id
+            io.execute {
+                val nome = runCatching { iconesPersonalizados.listarPacotes().firstOrNull { it.id == id }?.nome }.getOrNull()
+                runOnUiThread {
+                    if (consultaRotuloIcones == id) {
+                        consultaRotuloIcones = null
+                        if (!isFinishing && !isDestroyed && prefs.getString("pacote_icones", null) == id) {
+                            rotuloPacoteIcones = id to nome
+                            configuracoes?.atualizarEstados()
+                        }
+                    }
+                }
+            }
+        }
+        return "Consultando pacote…"
+    }
+
+    private fun selecionarLadoDaRegua() {
+        AlertDialog.Builder(this).setTitle("Lado da régua")
+            .setSingleChoiceItems(arrayOf("Esquerda", "Direita"), if (indiceEsquerdo) 0 else 1) { dialogo, opcao ->
+                if ((opcao == 0) != indiceEsquerdo) inverterIndice()
+                dialogo.dismiss()
+                configuracoes?.atualizarEstados()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun opcoes(rota: String? = null, origemBuscaVazia: Boolean = buscaEstaVazia()) {
         if (configuracoes?.isShowing == true || isFinishing || isDestroyed) return
         configuracoesOrigemBuscaVazia = origemBuscaVazia
@@ -1285,20 +1324,25 @@ class Inicio : Activity() {
             detalhe: () -> String? = { null },
             visivel: () -> Boolean = { true },
             acao: () -> Unit,
-        ) = TelaConfiguracoes.Item({ rotulo }, detalhe, visivel, acao)
+        ) = TelaConfiguracoes.Item({ rotulo }, detalhe, visivel, acao = acao)
+        fun valor(rotulo: String, estado: () -> String, acao: () -> Unit) =
+            TelaConfiguracoes.Item({ rotulo }, tipo = TelaConfiguracoes.Tipo.VALOR, estado = estado, acao = acao)
         val paginas = listOf(
             TelaConfiguracoes.Pagina("aparencia", "Aparência", "Densidade, ícones, papel de parede e widget", listOf(
-                item("Densidade da lista", { densidade.rotulo }) { escolherDensidade() },
+                valor("Densidade da lista", { densidade.rotulo }) { escolherDensidade() },
                 TelaConfiguracoes.Item(
-                    { if (prefs.getBoolean("mostrar_papel_de_parede", false)) "Ocultar papel de parede" else "Mostrar papel de parede" },
-                    { if (prefs.getBoolean("mostrar_papel_de_parede", false)) "Visível" else "Oculto" },
-                    { FundoLauncher.disponivel() },
+                    { "Papel de parede" },
+                    detalhe = { "Aplica no Início" },
+                    visivel = { FundoLauncher.disponivel() },
+                    tipo = TelaConfiguracoes.Tipo.ACAO,
+                    estado = { if (prefs.getBoolean("mostrar_papel_de_parede", false)) "Visível" else "Oculto" },
+                    verbo = { if (prefs.getBoolean("mostrar_papel_de_parede", false)) "Ocultar" else "Mostrar" },
                 ) {
                     // A troca recria a Home para dar novamente a ela o alvo nativo do wallpaper.
                     configuracoes?.dismiss()
                     alternarPapelDeParede()
                 },
-                item("Pacote de ícones") { escolherPacoteDeIcones() },
+                valor("Pacote de ícones", ::estadoPacoteDeIcones) { escolherPacoteDeIcones() },
                 item("Widget do Início") { widget.gerenciar(raiz.width - espacoWidget.paddingLeft - espacoWidget.paddingRight) },
             )),
             TelaConfiguracoes.Pagina("apps", "Apps e favoritos", "Organize favoritos, grupos e apps ocultos", listOf(
@@ -1311,13 +1355,10 @@ class Inicio : Activity() {
             )),
             TelaConfiguracoes.Pagina("gestos", "Gestos", "Guia de gestos e posição da régua", listOf(
                 item("Como usar os gestos") { mostrarGestos() },
-                TelaConfiguracoes.Item(
-                    { if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda" },
-                    { if (indiceEsquerdo) "Posição atual: esquerda" else "Posição atual: direita" },
-                ) { inverterIndice() },
+                valor("Lado da régua", { if (indiceEsquerdo) "Esquerda" else "Direita" }) { selecionarLadoDaRegua() },
             )),
             TelaConfiguracoes.Pagina("sistema", "Sistema", "Tela inicial padrão, atualização e backup", listOf(
-                item("Escolher tela inicial padrão") { escolherTelaInicial() },
+                item("Escolher tela inicial padrão", { "Abre o seletor do Android" }) { escolherTelaInicial() },
                 item("Atualizações") { atualizador.abrir() },
                 item("Backup local") { opcoesBackup() },
                 item("Sobre esta prévia") {

@@ -210,8 +210,9 @@ def executar(apenas_abertura=False):
     texto("FAVORITOS")
     aguardar_janela(lambda janela: APP.split("/")[0] in janela, "Launcher não voltou ao pressionar Início")
     abrir_configuracoes("Gestos")
-    tocar(texto("Índice à esquerda"))
-    texto("Posição atual: esquerda")
+    tocar(texto("Lado da régua"))
+    tocar(texto("Esquerda"))
+    texto("Esquerda")
     sair_configuracoes()
     esquerda = encontrar(lambda n: n.get("content-desc") == "Ir para C", "índice reposicionado")
     assert centro(esquerda)[0] < largura // 4, "O índice não mudou de lado"

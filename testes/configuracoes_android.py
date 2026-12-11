@@ -6,10 +6,10 @@ from previa_android import (CAPTURAS, APP, adb, abrir_configuracoes, aguardar_ja
                             sair_configuracoes, texto, tocar, voltar)
 
 CATEGORIAS = {
-    "Aparência": ("02-aparencia", ("Densidade da lista", "Mostrar papel de parede",
-                                  "Pacote de ícones", "Widget do Início")),
+    "Aparência": ("02-aparencia", ("Densidade da lista", "Papel de parede", "Oculto · Aplica no Início", "Mostrar",
+                                  "Pacote de ícones", "Ícones do Android", "Widget do Início")),
     "Apps e favoritos": ("03-apps-e-favoritos", ("Editar favoritos", "Grupos de favoritos", "Apps ocultos")),
-    "Gestos": ("04-gestos", ("Como usar os gestos", "Índice à esquerda", "Posição atual: direita")),
+    "Gestos": ("04-gestos", ("Como usar os gestos", "Lado da régua", "Direita")),
     "Sistema": ("05-sistema", ("Escolher tela inicial padrão", "Atualizações",
                               "Backup local", "Sobre esta prévia")),
 }
@@ -70,9 +70,10 @@ def executar():
     tocar(texto("Todos os apps"))
     texto("Todos os apps")
     abrir_configuracoes("Gestos")
-    texto("Posição atual: direita")
-    tocar(texto("Índice à esquerda"))
-    texto("Posição atual: esquerda")
+    texto("Direita")
+    tocar(texto("Lado da régua"))
+    tocar(texto("Esquerda"))
+    texto("Esquerda")
     sair_configuracoes()
     texto("Todos os apps")
 
@@ -80,7 +81,7 @@ def executar():
     adb("shell", "am", "start", "-W", "-n", APP)
     texto("PARA COMEÇAR")
     abrir_configuracoes("Gestos")
-    texto("Posição atual: esquerda")
+    texto("Esquerda")
     voltar()
     raiz()
     tocar(texto("Aparência"))

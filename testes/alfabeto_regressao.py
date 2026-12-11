@@ -56,7 +56,8 @@ def testar_indice():
     anterior = limites(letras()[0])[0]
     abrir_configuracoes("Gestos")
     opcoes = {no.get("text") for no in arvore().iter("node")}
-    lado = "Índice à esquerda" if "Índice à esquerda" in opcoes else "Índice à direita"
+    lado = "Esquerda" if "Direita" in opcoes else "Direita"
+    tocar(texto("Lado da régua"))
     tocar(texto(lado))
     sair_configuracoes()
     assert limites(letras()[0])[0] != anterior, "Régua não mudou de lado"

@@ -23,10 +23,15 @@ internal class TelaConfiguracoes(
     paginaInicial: String?,
 ) : Dialog(contexto, R.style.TemaConfiguracoes) {
 
+    enum class Tipo { NAVEGACAO, VALOR, ACAO }
+
     data class Item(
         val titulo: () -> String,
         val detalhe: () -> String? = { null },
         val visivel: () -> Boolean = { true },
+        val tipo: Tipo = Tipo.NAVEGACAO,
+        val estado: () -> String? = { null },
+        val verbo: () -> String? = { null },
         val acao: () -> Unit,
     )
 
@@ -111,8 +116,10 @@ internal class TelaConfiguracoes(
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) atualizarLinhas.forEach { it() }
+        if (hasFocus) atualizarEstados()
     }
+
+    fun atualizarEstados() = atualizarLinhas.forEach { it() }
 
     private fun voltarNaTela() {
         val anterior = pagina
@@ -144,29 +151,63 @@ internal class TelaConfiguracoes(
             LinearLayout.LayoutParams(-1, dp(altura)))
     }
 
+    private fun separador(altura: Int = 1) = View(context).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        setBackgroundColor(0x26C3C3C3)
+        layoutParams = LinearLayout.LayoutParams(-1, altura).apply {
+            marginStart = dp(6)
+            marginEnd = dp(6)
+        }
+    }
+
     private fun linha(item: Item): View {
+        val bloco = coluna()
         val linha = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(56)
-            setPadding(dp(6), dp(12), dp(4), dp(12))
+            minimumHeight = dp(58)
+            setPadding(dp(6), dp(12), dp(6), dp(12))
+            if (Build.VERSION.SDK_INT >= 28) isScreenReaderFocusable = true
         }
         val titulo = rotulo("", 17, principal)
-        val detalhe = rotulo("", 14, secundario)
+        val detalhe = rotulo("", 14, secundario).apply { setPadding(0, dp(3), 0, 0) }
+        val estado = rotulo("", 15, context.getColor(R.color.launcher_destaque))
+        val ehVertical = context.resources.configuration.fontScale > 1.3f ||
+            context.resources.configuration.screenWidthDp < 355
         val texto = coluna().apply {
             addView(titulo)
             addView(detalhe)
+            if (ehVertical && item.tipo != Tipo.NAVEGACAO) {
+                estado.setPadding(0, dp(5), 0, 0)
+                addView(estado)
+            }
         }
         linha.addView(texto, LinearLayout.LayoutParams(0, -2, 1f))
-        linha.addView(rotulo("›", 23, secundario).apply {
-            setPadding(dp(10), 0, 0, 0)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        })
-        val atualizar = {
-            linha.visibility = if (item.visivel()) View.VISIBLE else View.GONE
+        if (!ehVertical && item.tipo != Tipo.NAVEGACAO) {
+            estado.gravity = Gravity.END
+            estado.maxWidth = dp(137)
+            estado.setPadding(dp(12), 0, 0, 0)
+            linha.addView(estado)
+        }
+        val simbolo = when (item.tipo) {
+            Tipo.NAVEGACAO -> "›"
+            Tipo.VALOR -> "⌄"
+            Tipo.ACAO -> null
+        }
+        if (simbolo != null) {
+            linha.addView(rotulo(simbolo, 22, secundario).apply {
+                setPadding(dp(12), 0, 0, 0)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+        }
+        val atualizar: () -> Unit = {
+            bloco.visibility = if (item.visivel()) View.VISIBLE else View.GONE
             titulo.text = item.titulo()
-            val estado = item.detalhe()
-            detalhe.text = estado
-            detalhe.visibility = if (estado.isNullOrBlank()) View.GONE else View.VISIBLE
+            val info = item.detalhe()
+            val valor = item.estado()
+            detalhe.text = if (item.tipo == Tipo.ACAO) listOfNotNull(valor, info).joinToString(" · ") else info
+            detalhe.visibility = if (detalhe.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            estado.text = if (item.tipo == Tipo.ACAO) item.verbo() else valor
+            if (Build.VERSION.SDK_INT >= 30 && item.tipo == Tipo.VALOR) linha.stateDescription = valor
         }
         atualizar()
         atualizarLinhas.add(atualizar)
@@ -174,7 +215,9 @@ internal class TelaConfiguracoes(
             item.acao()
             if (isShowing) atualizar()
         }
-        corpo.addView(linha, LinearLayout.LayoutParams(-1, -2))
+        bloco.addView(linha, LinearLayout.LayoutParams(-1, -2))
+        bloco.addView(separador())
+        corpo.addView(bloco, LinearLayout.LayoutParams(-1, -2))
         return linha
     }
 
@@ -189,8 +232,10 @@ internal class TelaConfiguracoes(
             isFocusableInTouchMode = true
         }
         corpo.addView(titulo)
-        corpo.addView(rotulo(destino?.descricao ?: "Ajustes do Launcher", 15, secundario))
-        espaco(26)
+        corpo.addView(rotulo(destino?.descricao ?: "Ajustes do Launcher", 15, secundario).apply {
+            setPadding(0, dp(5), 0, 0)
+        })
+        espaco(24)
         if (destino == null) {
             paginas.forEach { categoria ->
                 alvosRaiz[categoria.id] = linha(Item({ categoria.titulo }, { categoria.descricao }) {
@@ -200,7 +245,8 @@ internal class TelaConfiguracoes(
                 })
             }
             espaco(20)
-            corpo.addView(rotulo("Atalhos", 15, secundario).apply {
+            corpo.addView(rotulo("Atalhos", 15, principal).apply {
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
                 if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
             })
             espaco(4)

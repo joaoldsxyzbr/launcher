@@ -3,7 +3,7 @@ name: Prévia do launcher Android
 on:
   workflow_dispatch:
   push:
-    branches: [experiencia/organizacao, experiencia/desempenho, experiencia/previa-unificada, trabalho/catalogo-incremental, experiencia/launcher-catalogo-medido, experiencia/configuracoes-categorias]
+    branches: [experiencia/organizacao, experiencia/desempenho, experiencia/previa-unificada, trabalho/catalogo-incremental, experiencia/launcher-catalogo-medido, experiencia/configuracoes-categorias, experiencia/configuracoes-controles]
     paths: ["app/**", "testes/**", ".github/workflows/previa-android.yml"]
 
 permissions:
@@ -109,7 +109,7 @@ jobs:
             python3 testes/catalogo_incremental_android.py "$RUNNER_TEMP/catalogo-50.apk" "$RUNNER_TEMP/catalogo-50-v2.apk" || resultado=1;
             exit "$resultado"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && github.ref_name != 'experiencia/configuracoes-categorias' }}
+        if: ${{ !cancelled() && github.ref_name != 'experiencia/configuracoes-categorias' && github.ref_name != 'experiencia/configuracoes-controles' }}
         with:
           name: launcher-previa-android-15
           path: |

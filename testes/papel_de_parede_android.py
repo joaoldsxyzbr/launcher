@@ -67,7 +67,8 @@ def executar():
     reiniciar()
     base = aguardar_grafite()
     abrir_configuracoes("Aparência")
-    tocar(texto("Mostrar papel de parede"))
+    texto("Oculto · Aplica no Início")
+    tocar(texto("Mostrar"))
     inicio()
     for _ in range(20):
         com_papel = amostra()
@@ -97,7 +98,8 @@ def executar():
     reiniciar()
     assert amostra() != base, "Papel de parede não persistiu"
     abrir_configuracoes("Aparência")
-    tocar(texto("Ocultar papel de parede"))
+    texto("Visível · Aplica no Início")
+    tocar(texto("Ocultar"))
     inicio()
     aguardar_grafite()
     reiniciar()
