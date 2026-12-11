@@ -36,14 +36,16 @@ internal class IconesPersonalizados(private val contexto: Context) {
             val bitmap = decodificar(dados) ?: return false
             try {
                 if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) return false
-                val destino = arquivo(componente)
-                val saida = destino.startWrite()
-                try {
-                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, saida)) throw IOException("PNG inválido")
-                    destino.finishWrite(saida)
-                } catch (falha: Exception) {
-                    destino.failWrite(saida)
-                    throw falha
+                synchronized(ACESSO_ATOMICO) {
+                    val destino = arquivo(componente)
+                    val saida = destino.startWrite()
+                    try {
+                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, saida)) throw IOException("PNG inválido")
+                        destino.finishWrite(saida)
+                    } catch (falha: Exception) {
+                        destino.failWrite(saida)
+                        throw falha
+                    }
                 }
                 true
             } finally { bitmap.recycle() }
@@ -51,9 +53,11 @@ internal class IconesPersonalizados(private val contexto: Context) {
     }
 
     fun restaurar(componente: String): Boolean = runCatching {
-        val destino = arquivo(componente)
-        destino.delete()
-        !destino.baseFile.exists()
+        synchronized(ACESSO_ATOMICO) {
+            val destino = arquivo(componente)
+            destino.delete()
+            !destino.baseFile.exists()
+        }
     }.getOrDefault(false)
 
     fun listarPacotes(): List<OpcaoPacote> = ACOES.asSequence().flatMap { acao ->
@@ -93,9 +97,11 @@ internal class IconesPersonalizados(private val contexto: Context) {
         val chave = componente.flattenToShortString()
         return IconeDados.priorizar(
             local = {
-                val dados = runCatching { arquivo(chave).openRead().use {
-                    IconeDados.lerLimitado(it, MAX_IMAGEM)
-                } }.getOrNull()
+                val dados = runCatching {
+                    synchronized(ACESSO_ATOMICO) {
+                        arquivo(chave).openRead().use { IconeDados.lerLimitado(it, MAX_IMAGEM) }
+                    }
+                }.getOrNull()
                 dados?.let(::decodificar)?.let { BitmapDrawable(contexto.resources, it) }
             },
             pacote = {
@@ -161,6 +167,8 @@ internal class IconesPersonalizados(private val contexto: Context) {
     }.getOrNull()
 
     private companion object {
+        // AtomicFile recupera gravações interrompidas, mas exige exclusão mútua do chamador.
+        val ACESSO_ATOMICO = Any()
         val ACOES = listOf("org.adw.launcher.THEMES", "com.novalauncher.THEME")
         val FORMATOS = setOf("image/png", "image/jpeg", "image/webp")
         const val MAX_IMAGEM = 2 * 1024 * 1024
