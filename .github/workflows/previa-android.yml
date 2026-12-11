@@ -3,7 +3,7 @@ name: Prévia do launcher Android
 on:
   workflow_dispatch:
   push:
-    branches: [experiencia/organizacao, trabalho/desempenho-medicao]
+    branches: [experiencia/organizacao]
     paths: ["app/**", "testes/**"]
 
 permissions:

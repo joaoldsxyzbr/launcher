@@ -1,0 +1,64 @@
+name: Diagnosticar régua Android 15 isolada
+
+on:
+  push:
+    branches: [trabalho/desempenho-medicao]
+    paths: [".github/workflows/diagnosticar-regua.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gestos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: medicao
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compilar APKs de teste
+        run: gradle --no-daemon -p medicao :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Permitir aceleração KVM
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Executar régua com o Launcher no papel HOME
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          system-image-api-level: 35
+          ram-size: 2048M
+          disk-size: 8192M
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: >-
+            bash medicao/testes/gerar-fixture-catalogo.sh 50 "$RUNNER_TEMP/fixture-rail.apk" &&
+            adb -e install --no-streaming -t "$RUNNER_TEMP/fixture-rail.apk" &&
+            adb -e install --no-streaming -t medicao/app/build/outputs/apk/debug/app-debug.apk &&
+            adb -e install --no-streaming -t medicao/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk &&
+            adb -e shell cmd package set-home-activity --user 0 br.com.joaolds.launcher/.Inicio &&
+            adb -e shell am force-stop com.google.android.apps.nexuslauncher &&
+            adb -e shell cmd package query-activities --brief --components -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | python3 medicao/testes/fixture_catalogo.py --validar 50 &&
+            adb -e shell am instrument -w -e fixture indice br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture > "$RUNNER_TEMP/regressao-indice.txt";
+            retorno=$?;
+            cat "$RUNNER_TEMP/regressao-indice.txt";
+            if [ "$retorno" != 0 ] || ! grep -q "INDICE_FIXTURE_OK" "$RUNNER_TEMP/regressao-indice.txt"; then
+            adb -e shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp";
+            adb -e shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity";
+            exit 1;
+            fi;
+            grep -q "INSTRUMENTATION_CODE: -1" "$RUNNER_TEMP/regressao-indice.txt"

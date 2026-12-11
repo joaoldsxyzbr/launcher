@@ -72,16 +72,40 @@ final class IndiceFixture {
                 "Linha após o cabeçalho não interativa");
     }
 
-    private static void aguardar(Instrumentation instrumento, java.util.function.BooleanSupplier condicao) {
+    private static void emUI(Instrumentation instrumento, Runnable executar) {
+        java.util.concurrent.atomic.AtomicReference<Throwable> erro = new java.util.concurrent.atomic.AtomicReference<>();
+        instrumento.runOnMainSync(() -> {
+            try { executar.run(); } catch (Throwable causa) { erro.set(causa); }
+        });
+        if (erro.get() != null) throw new AssertionError("Falha na UI", erro.get());
+    }
+
+    private static String estado(Inicio inicio) {
+        LinearLayout indice = campo(inicio, "indice", LinearLayout.class);
+        ListView lista = campo(inicio, "lista", ListView.class);
+        Intent consulta = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        long sint = inicio.getPackageManager().queryIntentActivities(consulta, 0).stream()
+                .filter(r -> "br.com.joaolds.launcherfixture".equals(r.activityInfo.packageName)).count();
+        return "focus=" + inicio.hasWindowFocus() + " altura=" + indice.getHeight()
+                + " letras=" + campo(inicio, "letrasIndice", Object.class)
+                + " atividade=" + campo(inicio, "tela", Object.class)
+                + " carregando=" + campo(inicio, "carregando", Object.class)
+                + " adapter=" + lista.getCount() + " sintVisiveisAoApp=" + sint;
+    }
+
+    private static void aguardar(Instrumentation instrumento, Inicio inicio,
+                                 String etapa, java.util.function.BooleanSupplier condicao) {
         long limite = SystemClock.uptimeMillis() + 12000;
         java.util.concurrent.atomic.AtomicBoolean pronta = new java.util.concurrent.atomic.AtomicBoolean();
         do {
             instrumento.waitForIdleSync();
-            instrumento.runOnMainSync(() -> pronta.set(condicao.getAsBoolean()));
+            emUI(instrumento, () -> pronta.set(condicao.getAsBoolean()));
             if (pronta.get()) return;
             SystemClock.sleep(40);
         } while (SystemClock.uptimeMillis() < limite);
-        throw new AssertionError("Fixture, layout ou foco não apareceu no AVD");
+        java.util.concurrent.atomic.AtomicReference<String> detalhes = new java.util.concurrent.atomic.AtomicReference<>();
+        emUI(instrumento, () -> detalhes.set(estado(inicio)));
+        throw new AssertionError("Condição não apareceu no AVD (" + etapa + "): " + detalhes.get());
     }
 
     static void verificar(Instrumentation instrumento) {
@@ -91,12 +115,12 @@ final class IndiceFixture {
         Inicio inicio = (Inicio) instrumento.startActivitySync(intent);
         try {
             for (String caso : new String[] {"toque", "rapido", "dois_dedos", "cancelado"}) {
-                aguardar(instrumento, () -> {
+                aguardar(instrumento, inicio, caso + " / pré-gesto", () -> {
                     LinearLayout indice = campo(inicio, "indice", LinearLayout.class);
                     return inicio.hasWindowFocus() && indice.getHeight() > 0
                             && ((java.util.List<?>) campo(inicio, "letrasIndice", java.util.List.class)).containsAll(java.util.Arrays.asList("D", "F"));
                 });
-                instrumento.runOnMainSync(() -> {
+                emUI(instrumento, () -> {
                     LinearLayout indice = campo(inicio, "indice", LinearLayout.class);
                     TextView bolha = campo(inicio, "letraAmpliada", TextView.class);
                     float[] d = centro(indice, "D"), f = centro(indice, "F");
@@ -120,13 +144,13 @@ final class IndiceFixture {
                     }
                     exigir(bolha.getVisibility() != View.VISIBLE, "Bolha sobrevivente ao fim do gesto: " + caso);
                 });
-                aguardar(instrumento, () -> campo(inicio, "letraAposLayout", Object.class) == null
+                aguardar(instrumento, inicio, caso + " / pós-layout", () -> campo(inicio, "letraAposLayout", Object.class) == null
                         && !campo(inicio, "lista", ListView.class).isLayoutRequested());
-                instrumento.runOnMainSync(() -> verificarLista(inicio, caso.equals("rapido") ? "F" : "D"));
-                instrumento.runOnMainSync(inicio::onBackPressed);
+                emUI(instrumento, () -> verificarLista(inicio, caso.equals("rapido") ? "F" : "D"));
+                emUI(instrumento, inicio::onBackPressed);
             }
         } finally {
-            instrumento.runOnMainSync(inicio::finish);
+            emUI(instrumento, inicio::finish);
         }
     }
 }
