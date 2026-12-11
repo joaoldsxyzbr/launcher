@@ -210,6 +210,15 @@ class Inicio : Activity() {
         faixaBusca = View(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         raiz.addView(faixaBusca, LinearLayout.LayoutParams(-1,dp(28)))
         setContentView(janela)
+        if (Build.VERSION.SDK_INT >= 34 && prefs.getBoolean("mostrar_papel_de_parede", false)) {
+            // A superfície translúcida não muda sozinha a oclusão da Activity no WindowManager.
+            janela.post {
+                if (!isFinishing && !isDestroyed && getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)) {
+                    setTranslucent(true)
+                    atualizarFundoDoLauncher()
+                }
+            }
+        }
         trocar(Tela.INICIO)
         catalogoMonitorado = runCatching {
             getSystemService(LauncherApps::class.java).registerCallback(monitorCatalogo, relogio)
