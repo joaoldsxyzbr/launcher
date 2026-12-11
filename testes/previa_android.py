@@ -214,6 +214,11 @@ def executar(apenas_abertura=False):
         texto("Camera")
         esquerda = encontrar(lambda n: n.get("content-desc") == "Ir para C", "lado salvo com fonte maior")
         assert centro(esquerda)[0] < largura // 4, "O lado do índice não persistiu"
+        data = encontrar(lambda n: re.search(r"\d+ de [a-zç]+$", n.get("text", "")) is not None,
+                         "data na tela inicial")
+        fim_da_regua = int(re.findall(r"\d+", esquerda["bounds"])[2])
+        inicio_da_data = int(re.findall(r"\d+", data["bounds"])[0])
+        assert inicio_da_data > fim_da_regua, "A data entra na área da régua esquerda com fonte maior"
         capturar("05-indice-esquerdo-fonte-maior.png")
     finally:
         adb("shell", "settings", "put", "system", "font_scale", "1.0")
