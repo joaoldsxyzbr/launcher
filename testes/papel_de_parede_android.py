@@ -35,9 +35,29 @@ def executar():
     base = amostra()
     menu()
     tocar(texto("Mostrar papel de parede"))
-    time.sleep(1)
-    com_papel = amostra()
-    assert com_papel != base, "Ativar não deixou o wallpaper visível no AVD"
+    texto("FAVORITOS")
+    for _ in range(20):
+        com_papel = amostra()
+        if com_papel != base:
+            break
+        time.sleep(0.25)
+    if com_papel == base:
+        capturar("diagnostico-papel-de-parede.png")
+        print(f"Pixels fundo antes={base}; depois={com_papel}", flush=True)
+        prefs = adb("shell", "run-as", APP.split("/")[0], "ls", "shared_prefs")
+        for arquivo in prefs.splitlines():
+            if arquivo.endswith(".xml"):
+                dados = adb("shell", "run-as", APP.split("/")[0], "cat", f"shared_prefs/{arquivo}")
+                for linha in dados.splitlines():
+                    if "mostrar_papel_de_parede" in linha:
+                        print(linha.strip(), flush=True)
+        for linha in adb("shell", "dumpsys", "window", "windows").splitlines():
+            if any(s in linha for s in ("Wallpaper", "wallpaper", "fl=SHOW_WALLPAPER", "mCurrentFocus")):
+                print(linha.strip(), flush=True)
+        for linha in adb("shell", "dumpsys", "wallpaper").splitlines():
+            if any(s in linha.lower() for s in ("wallpaper component", "wallpaper file", "wallpaper id", "wallpaper target", "mwallpapertarget")):
+                print(linha.strip(), flush=True)
+        raise AssertionError("Ativar não deixou o wallpaper visível no AVD")
     assert max(max(rgb) for rgb in com_papel) <= 62, "Fundo claro demais sob o texto"
     capturar("07-papel-de-parede.png")
     reiniciar()
