@@ -1,5 +1,6 @@
 package br.com.joaolds.launcher
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.role.RoleManager
@@ -123,7 +124,7 @@ class Inicio : Activity() {
             }
             ins
         }
-        cabecalho = coluna().apply { setPadding(dp(24),dp(12),dp(24),dp(5)) }
+        cabecalho = coluna().apply { setPadding(dp(24),dp(4),dp(24),dp(5)) }
         raiz.addView(cabecalho, LinearLayout.LayoutParams(-1,-2))
         val corpo = faixa()
         lista = ListView(this).apply {
@@ -148,6 +149,7 @@ class Inicio : Activity() {
         indice = coluna().apply { gravity = Gravity.CENTER }
         indiceEsquerdo = prefs.getBoolean("indice_esquerdo", false)
         janela.addView(indice, posicaoIndice())
+        janela.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> redimensionarIndice() }
         letraAmpliada = rotulo("",24f,fundo,true).apply {
             gravity = Gravity.CENTER
             background = caixa(destaque, 16)
@@ -228,6 +230,7 @@ class Inicio : Activity() {
             campo?.let { getSystemService(InputMethodManager::class.java).showSoftInput(it,InputMethodManager.SHOW_IMPLICIT) }
             return
         }
+        val mudouTela = tela != nova
         tela = nova
         if (nova != Tela.APPS) letraAposLayout = null
         faixaBusca.visibility = if (nova == Tela.INICIO) View.VISIBLE else View.GONE
@@ -236,8 +239,8 @@ class Inicio : Activity() {
         tituloData = null
         cabecalho.removeAllViews()
         val marca = faixa().apply { gravity = Gravity.CENTER_VERTICAL }
-        marca.addView(rotulo("LAUNCHER",12f,destaque,true).apply { letterSpacing = .21f },
-            LinearLayout.LayoutParams(0,-2,1f))
+        marca.addView(View(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+            LinearLayout.LayoutParams(0,0,1f))
         marca.addView(botao("⋯") { opcoes() }.apply { contentDescription = "Configurações" },
             LinearLayout.LayoutParams(dp(48),dp(48)))
         cabecalho.addView(marca)
@@ -245,8 +248,8 @@ class Inicio : Activity() {
             Tela.INICIO -> {
                 tituloHora = rotulo("",68f,texto,true).apply { includeFontPadding = false; letterSpacing = -.035f }
                 tituloData = rotulo("",16f,suave,false)
-                cabecalho.addView(tituloHora, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(12) })
-                cabecalho.addView(tituloData, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(18) })
+                cabecalho.addView(tituloHora, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(2) })
+                cabecalho.addView(tituloData, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(10) })
                 atualizarHora()
             }
             Tela.APPS -> cabecalho.addView(rotulo("Todos os apps",31f,texto,true))
@@ -292,6 +295,20 @@ class Inicio : Activity() {
         }
         atualizarLinhas()
         lista.setSelection(0)
+        if (mudouTela) suavizarEntradaDaLista(nova)
+    }
+
+    private fun animacoesAtivas(): Boolean =
+        Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
+
+    private fun suavizarEntradaDaLista(destino: Tela) {
+        lista.animate().cancel()
+        lista.alpha = 1f
+        // O índice nunca espera uma animação para chegar à letra escolhida.
+        if (destino == Tela.APPS || !animacoesAtivas()) return
+        lista.alpha = .83f
+        lista.animate().alpha(1f).setDuration(115L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 
     private fun atualizarHora() {
@@ -343,12 +360,29 @@ class Inicio : Activity() {
     }
 
     private fun posicaoIndice() = FrameLayout.LayoutParams(
-        dp(48), -1, Gravity.TOP or (if (indiceEsquerdo) Gravity.START else Gravity.END)
+        dp(48), alturaIndice(), Gravity.CENTER_VERTICAL or (if (indiceEsquerdo) Gravity.START else Gravity.END)
     ).apply {
-        topMargin = dp(116)
-        bottomMargin = dp(28)
+        topMargin = dp(44)
         marginStart = dp(4)
         marginEnd = dp(4)
+    }
+
+    private fun alturaIndice(): Int {
+        if (!::indice.isInitialized || letrasIndice.isEmpty()) return 0
+        val pai = indice.parent as? View ?: return 0
+        val disponivel = (pai.height - pai.paddingTop - pai.paddingBottom - dp(144)).coerceAtLeast(0)
+        val alturaAlvo = dp(36) * letrasIndice.size
+        return minOf(disponivel, alturaAlvo)
+    }
+
+    private fun redimensionarIndice() {
+        if (segueIndice) return
+        val altura = alturaIndice()
+        val params = indice.layoutParams
+        if (params.height != altura) {
+            params.height = altura
+            indice.layoutParams = params
+        }
     }
 
     private fun posicaoLetraAmpliada() = FrameLayout.LayoutParams(
@@ -384,6 +418,7 @@ class Inicio : Activity() {
         val letras = apps.map { it.letra }.distinct()
         if (segueIndice || letras == letrasIndice) return
         letrasIndice = letras
+        redimensionarIndice()
         indice.removeAllViews()
         for (letra in letras) indice.addView(rotulo(letra,12f,destaque,true).apply {
             gravity = Gravity.CENTER
@@ -417,12 +452,22 @@ class Inicio : Activity() {
             .coerceIn((pai.paddingTop + margem).toFloat(), maximo.toFloat())
         letraAmpliada.text = letra
         letraAmpliada.translationY = topo - letraAmpliada.top
-        letraAmpliada.visibility = View.VISIBLE
+        if (letraAmpliada.visibility != View.VISIBLE) {
+            letraAmpliada.visibility = View.VISIBLE
+            if (animacoesAtivas()) {
+                letraAmpliada.scaleX = .86f
+                letraAmpliada.scaleY = .86f
+                letraAmpliada.animate().scaleX(1f).scaleY(1f).setDuration(100L).start()
+            }
+        }
     }
 
     private fun limparSelecaoIndice() {
         destacarLetra(null)
         ultimaLetra = null
+        letraAmpliada.animate().cancel()
+        letraAmpliada.scaleX = 1f
+        letraAmpliada.scaleY = 1f
         letraAmpliada.visibility = View.INVISIBLE
     }
 
@@ -665,10 +710,11 @@ class Inicio : Activity() {
             val app = item.app
             if (app == null) return ((convertView as? TextView) ?: rotulo("",13f,destaque,true)).apply {
                 text = item.titulo
-                textSize = if (item.aviso) 15f else 13f
-                setTextColor(if (item.aviso) suave else destaque)
+                val secaoInicio = tela == Tela.INICIO && item.titulo == "FAVORITOS"
+                textSize = if (item.aviso) 15f else if (secaoInicio) 11f else 13f
+                setTextColor(if (item.aviso || secaoInicio) suave else destaque)
                 letterSpacing = if (item.aviso) 0f else .09f
-                setPadding(dp(12),dp(12),dp(12),dp(8))
+                setPadding(dp(12),dp(if (secaoInicio) 6 else 12),dp(12),dp(if (secaoInicio) 4 else 8))
             }
             val linha = (convertView as? LinearLayout) ?: faixa().apply {
                 gravity = Gravity.CENTER_VERTICAL
