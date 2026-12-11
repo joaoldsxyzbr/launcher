@@ -468,7 +468,7 @@ class Inicio : Activity() {
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Sobre esta prévia")) { _, qual ->
+            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia")) { _, qual ->
                 if (qual == 0) trocar(Tela.APPS)
                 else if (qual == 1) trocar(Tela.BUSCA)
                 else if (qual == 2) inverterIndice()
@@ -482,10 +482,24 @@ class Inicio : Activity() {
                         }
                     }
                     startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-                } else AlertDialog.Builder(this).setTitle("Prévia 0.1")
+                } else if (qual == 4) mostrarGestos()
+                else AlertDialog.Builder(this).setTitle("Prévia 0.1")
                     .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
                     .setPositiveButton("Fechar",null).show()
             }.show()
+    }
+
+    private fun mostrarGestos() {
+        AlertDialog.Builder(this).setTitle("Como usar os gestos")
+            .setMessage(
+                "Busca: na tela inicial, deslize para cima na metade inferior, acima da barra do Android. " +
+                "Se estiver rolando os favoritos, chegue ao fim e faça um novo gesto.\n\n" +
+                "Apps: arraste ou toque nas letras da lateral. Você pode escolher o lado no menu.\n\n" +
+                "Notificações: puxe a barra de status do Android, no topo da tela.\n\n" +
+                "Favoritos: segure um app para fixar, mover ou remover."
+            )
+            .setPositiveButton("Entendi", null)
+            .show()
     }
 
     private inner class Linhas : BaseAdapter() {
