@@ -43,8 +43,8 @@ def tocar(no):
     adb("shell", "input", "tap", *map(str, centro(no)))
 
 
-def deslizar(x, y, xf, yf):
-    adb("shell", "input", "swipe", *map(str, (x, y, xf, yf, 420)))
+def deslizar(x, y, xf, yf, duracao=420):
+    adb("shell", "input", "swipe", *map(str, (x, y, xf, yf, duracao)))
 
 
 def voltar():
@@ -101,7 +101,17 @@ def executar():
     if any(no.get("content-desc") == "Pesquisar aplicativos" for no in arvore().iter("node")):
         voltar()
     texto("PARA COMEÇAR")
-    print("Arrastar no índice, abrir busca por gesto, filtrar e voltar conferidos.")
+    x, y = centro(texto("Chrome"))
+    deslizar(x, y, x, y, duracao=850)
+    tocar(texto("Fixar nos favoritos"))
+    texto("FAVORITOS")
+    texto("Chrome")
+    adb("shell", "am", "force-stop", APP.split("/")[0])
+    adb("shell", "am", "start", "-W", "-n", APP)
+    texto("FAVORITOS")
+    texto("Chrome")
+    capturar("01-tela-inicial.png")
+    print("Gestos, busca e persistência dos favoritos conferidos.")
 
 
 if __name__ == "__main__":
