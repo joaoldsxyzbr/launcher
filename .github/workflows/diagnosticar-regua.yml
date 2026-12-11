@@ -17,6 +17,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: medicao
+      - uses: actions/checkout@v4
+        with:
+          ref: 0a91d2950dd78630156e68d986fe1d183b68ea78
+          path: integrado
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -25,7 +29,14 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Compilar APKs de teste
-        run: gradle --no-daemon -p medicao :app:assembleDebug :app:assembleDebugAndroidTest
+        run: |
+          for nome in IndiceFixture WallpaperFixture; do
+            relative="app/src/androidTest/java/br/com/joaolds/launcher/$nome.java"
+            cp "medicao/$relative" "integrado/$relative"
+          done
+          git -C integrado diff --exit-code -- app/src/main
+          git -C integrado rev-parse HEAD
+          gradle --no-daemon -p integrado :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Permitir aceleração KVM
         run: |
           test -c /dev/kvm
@@ -48,17 +59,19 @@ jobs:
           script: >-
             bash medicao/testes/gerar-fixture-catalogo.sh 50 "$RUNNER_TEMP/fixture-rail.apk" &&
             adb -e install --no-streaming -t "$RUNNER_TEMP/fixture-rail.apk" &&
-            adb -e install --no-streaming -t medicao/app/build/outputs/apk/debug/app-debug.apk &&
-            adb -e install --no-streaming -t medicao/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk &&
+            adb -e install --no-streaming -t integrado/app/build/outputs/apk/debug/app-debug.apk &&
+            adb -e install --no-streaming -t integrado/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk &&
             adb -e shell cmd package set-home-activity --user 0 br.com.joaolds.launcher/.Inicio &&
             adb -e shell am force-stop com.google.android.apps.nexuslauncher &&
             adb -e shell cmd package query-activities --brief --components -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | python3 medicao/testes/fixture_catalogo.py --validar 50 &&
-            timeout 55s adb -e shell am instrument -w -e fixture indice br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture > "$RUNNER_TEMP/regressao-indice.txt";
+            for modo in false true; do
+            timeout 55s adb -e shell am instrument -w -e fixture indice -e modo_toque "$modo" br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture > "$RUNNER_TEMP/regressao-$modo.txt";
             retorno=$?;
-            cat "$RUNNER_TEMP/regressao-indice.txt";
-            if [ "$retorno" != 0 ] || ! grep -q "INDICE_FIXTURE_OK" "$RUNNER_TEMP/regressao-indice.txt"; then
-            adb -e shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp";
-            adb -e shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity";
-            exit 1;
-            fi;
-            grep -q "INSTRUMENTATION_CODE: -1" "$RUNNER_TEMP/regressao-indice.txt"
+            echo "modo_toque=$modo retorno=$retorno";
+            cat "$RUNNER_TEMP/regressao-$modo.txt";
+            if [ "$retorno" -ne 0 ]; then exit 1; fi;
+            done &&
+            grep -q "Primeiro cabeçalho real não é D: modoToque=false" "$RUNNER_TEMP/regressao-false.txt" &&
+            grep -q "INSTRUMENTATION_CODE: 0" "$RUNNER_TEMP/regressao-false.txt" &&
+            grep -q "INDICE_FIXTURE_OK" "$RUNNER_TEMP/regressao-true.txt" &&
+            grep -q "INSTRUMENTATION_CODE: -1" "$RUNNER_TEMP/regressao-true.txt"
