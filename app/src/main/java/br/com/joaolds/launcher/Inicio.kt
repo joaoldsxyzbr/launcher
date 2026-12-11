@@ -6,7 +6,6 @@ import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.LauncherApps
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -50,11 +49,11 @@ class Inicio : Activity() {
     }
     private enum class Tela { INICIO, APPS, BUSCA }
     private data class Linha(val app: App? = null, val titulo: String = "", val aviso: Boolean = false)
-    private val fundo = Color.rgb(17,20,24)
-    private val painel = Color.rgb(31,36,41)
-    private val texto = Color.rgb(244,245,237)
-    private val suave = Color.rgb(174,183,174)
-    private val destaque = Color.rgb(227,239,152)
+    private val fundo by lazy { getColor(R.color.launcher_fundo) }
+    private val painel by lazy { getColor(R.color.launcher_painel) }
+    private val texto by lazy { getColor(R.color.launcher_texto) }
+    private val suave by lazy { getColor(R.color.launcher_texto_suave) }
+    private val destaque by lazy { getColor(R.color.launcher_destaque) }
     private val pt = Locale.forLanguageTag("pt-BR")
     private val io = Executors.newSingleThreadExecutor()
     private val atalhosFavoritos by lazy { AtalhosFavoritos(this, io) }
