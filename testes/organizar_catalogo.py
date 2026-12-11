@@ -1,5 +1,5 @@
 """Verifica apelidos e apps ocultos após previa_android.py no mesmo emulador."""
-from previa_android import APP, adb, arvore, centro, deslizar, encontrar, texto, tocar
+from previa_android import APP, adb, abrir_configuracoes, sair_configuracoes, arvore, centro, deslizar, encontrar, texto, tocar
 
 APELIDO = "Navegador Teste"
 
@@ -9,8 +9,6 @@ def carregar_inicio():
     texto("FAVORITOS")
 
 
-def menu():
-    tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "menu"))
 
 
 def botao(nome):
@@ -24,7 +22,7 @@ def toque_longo(nome):
 
 
 def buscar(termo):
-    menu()
+    abrir_configuracoes()
     tocar(texto("Pesquisar aplicativos"))
     tocar(encontrar(lambda n: n.get("class") == "android.widget.EditText", "campo de pesquisa"))
     adb("shell", "input", "text", termo)
@@ -60,9 +58,10 @@ def executar():
         buscar(termo)
         texto("Nenhum aplicativo encontrado.")
         carregar_inicio()
-    menu()
+    abrir_configuracoes("Apps e favoritos")
     tocar(texto("Apps ocultos"))
     tocar(texto(APELIDO))
+    sair_configuracoes()
     texto(APELIDO)
     toque_longo(APELIDO)
     tocar(texto("Renomear no launcher"))

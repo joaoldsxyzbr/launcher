@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 
-from previa_android import APP, adb, arvore, capturar, centro, deslizar, texto, tocar
+from previa_android import APP, adb, abrir_configuracoes, sair_configuracoes, arvore, capturar, centro, deslizar, texto, tocar
 
 
 def letras():
@@ -54,11 +54,11 @@ def testar_indice():
         assert 0 < base - topo <= round(36 * escala) + 2, "Régua não está compacta"
     testar_lado_indice()
     anterior = limites(letras()[0])[0]
-    menu = next(no.attrib for no in arvore().iter("node") if no.get("content-desc") == "Configurações")
-    tocar(menu)
+    abrir_configuracoes("Gestos")
     opcoes = {no.get("text") for no in arvore().iter("node")}
     lado = "Índice à esquerda" if "Índice à esquerda" in opcoes else "Índice à direita"
     tocar(texto(lado))
+    sair_configuracoes()
     assert limites(letras()[0])[0] != anterior, "Régua não mudou de lado"
     testar_lado_indice()
     inicial_alvo = letras()[1]

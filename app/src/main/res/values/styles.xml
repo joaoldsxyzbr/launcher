@@ -15,6 +15,12 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+    <style name="TemaConfiguracoes" parent="TemaLauncher">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:windowBackground">@color/launcher_fundo</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
     <!-- Somente modais próprios. O instalador e seletores continuam nativos do sistema. -->
     <style name="DialogoLauncher" parent="android:style/Theme.Material.Dialog.Alert">
         <item name="android:windowBackground">@drawable/painel_dialogo</item>

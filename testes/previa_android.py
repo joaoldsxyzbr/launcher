@@ -60,6 +60,20 @@ def voltar():
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
 
+def abrir_configuracoes(categoria=None):
+    tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "abrir Configurações"))
+    texto("Ajustes do Launcher")
+    if categoria:
+        tocar(texto(categoria))
+        texto(categoria)
+
+def sair_configuracoes():
+    encontrar(lambda n: n.get("text") in {"Aparência", "Apps e favoritos", "Gestos", "Sistema"},
+              "categoria antes de sair")
+    voltar()
+    texto("Ajustes do Launcher")
+    voltar()
+
 def capturar(nome):
     dados = adb("exec-out", "screencap", "-p")
     assert dados.startswith(b"\x89PNG\r\n\x1a\n")
@@ -195,8 +209,10 @@ def executar(apenas_abertura=False):
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     texto("FAVORITOS")
     aguardar_janela(lambda janela: APP.split("/")[0] in janela, "Launcher não voltou ao pressionar Início")
-    tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "menu do launcher"))
+    abrir_configuracoes("Gestos")
     tocar(texto("Índice à esquerda"))
+    texto("Posição atual: esquerda")
+    sair_configuracoes()
     esquerda = encontrar(lambda n: n.get("content-desc") == "Ir para C", "índice reposicionado")
     assert centro(esquerda)[0] < largura // 4, "O índice não mudou de lado"
     tocar(esquerda)
@@ -219,13 +235,14 @@ def executar(apenas_abertura=False):
         capturar("05-indice-esquerdo-fonte-maior.png")
     finally:
         adb("shell", "settings", "put", "system", "font_scale", "1.0")
-    tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "menu do launcher"))
+    abrir_configuracoes("Gestos")
     tocar(texto("Como usar os gestos"))
     texto("Como usar os gestos")
     encontrar(lambda n: "barra de status" in n.get("text", "").lower(), "explicação das notificações")
     capturar("06-guia-de-gestos.png")
     tocar(encontrar(lambda n: n.get("resource-id") == "android:id/button1"
                      and n.get("text", "").casefold() == "entendi", "fechar guia"))
+    sair_configuracoes()
     texto("FAVORITOS")
     print("Índice à esquerda, fonte de 130% e guia de gestos conferidos.")
     def verificar_painel():

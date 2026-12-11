@@ -78,6 +78,8 @@ class Inicio : Activity() {
         const val EXPORTAR_BACKUP = 20
         const val IMPORTAR_BACKUP = 21
     }
+    private var configuracoes: TelaConfiguracoes? = null
+    private var configuracoesOrigemBuscaVazia = false
     private val atualizador = AtualizadorLauncher(this)
     private val ioBackup = Executors.newSingleThreadExecutor()
     private val relogio = Handler(Looper.getMainLooper())
@@ -287,7 +289,18 @@ class Inicio : Activity() {
         super.onStop()
     }
 
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        savedInstanceState?.getString("configuracoes_rota")?.let {
+            opcoes(it, savedInstanceState.getBoolean("configuracoes_busca_vazia"))
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
+        configuracoes?.takeIf { it.isShowing }?.let {
+            outState.putString("configuracoes_rota", it.rota)
+            outState.putBoolean("configuracoes_busca_vazia", configuracoesOrigemBuscaVazia)
+        }
         widget.salvar(outState)
         outState.putString("componente_para_icone", componenteParaIcone)
         super.onSaveInstanceState(outState)
@@ -318,6 +331,8 @@ class Inicio : Activity() {
         super.onPause()
     }
     override fun onDestroy() {
+        configuracoes?.dismiss()
+        configuracoes = null
         if (catalogoMonitorado) {
             getSystemService(LauncherApps::class.java).unregisterCallback(monitorCatalogo)
         }
@@ -345,7 +360,11 @@ class Inicio : Activity() {
         }
         pedirProjecaoCatalogo()
     }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); trocar(Tela.INICIO) }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        configuracoes?.dismiss()
+        trocar(Tela.INICIO)
+    }
     @Suppress("DEPRECATION")
     override fun onBackPressed() { if (tela != Tela.INICIO) trocar(Tela.INICIO) else super.onBackPressed() }
 
@@ -1258,41 +1277,61 @@ class Inicio : Activity() {
         recreate()
     }
 
-    private fun opcoes() {
-        val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
-        val acoes = linkedMapOf<String, () -> Unit>(
-            "Todos os apps" to { trocar(Tela.APPS) },
-            "Pesquisar aplicativos" to { trocar(Tela.BUSCA) },
-            lado to { inverterIndice() },
-            "Escolher tela inicial padrão" to { escolherTelaInicial() },
-            "Atualizações" to { atualizador.abrir() },
-            "Como usar os gestos" to { mostrarGestos() },
-            "Sobre esta prévia" to {
-                AlertDialog.Builder(this).setTitle("Prévia 0.1")
-                    .setMessage("Apps, favoritos e busca ficam no dispositivo. A consulta de atualização ao GitHub só acontece quando você solicita.")
-                    .setPositiveButton("Fechar", null).show()
-            },
-            "Densidade da lista" to { escolherDensidade() },
-            "Apps ocultos" to { mostrarAppsOcultos() },
-            "Grupos de favoritos" to { mostrarGrupos() },
-            "Editar favoritos" to { editarFavoritosEmLote() }
+    private fun opcoes(rota: String? = null, origemBuscaVazia: Boolean = buscaEstaVazia()) {
+        if (configuracoes?.isShowing == true || isFinishing || isDestroyed) return
+        configuracoesOrigemBuscaVazia = origemBuscaVazia
+        fun item(
+            rotulo: String,
+            detalhe: () -> String? = { null },
+            visivel: () -> Boolean = { true },
+            acao: () -> Unit,
+        ) = TelaConfiguracoes.Item({ rotulo }, detalhe, visivel, acao)
+        val paginas = listOf(
+            TelaConfiguracoes.Pagina("aparencia", "Aparência", "Densidade, ícones, papel de parede e widget", listOf(
+                item("Densidade da lista", { densidade.rotulo }) { escolherDensidade() },
+                TelaConfiguracoes.Item(
+                    { if (prefs.getBoolean("mostrar_papel_de_parede", false)) "Ocultar papel de parede" else "Mostrar papel de parede" },
+                    { if (prefs.getBoolean("mostrar_papel_de_parede", false)) "Visível" else "Oculto" },
+                    { FundoLauncher.disponivel() },
+                ) { alternarPapelDeParede() },
+                item("Pacote de ícones") { escolherPacoteDeIcones() },
+                item("Widget do Início") { widget.gerenciar(raiz.width - espacoWidget.paddingLeft - espacoWidget.paddingRight) },
+            )),
+            TelaConfiguracoes.Pagina("apps", "Apps e favoritos", "Organize favoritos, grupos e apps ocultos", listOf(
+                item("Editar favoritos") { editarFavoritosEmLote() },
+                item("Grupos de favoritos") { mostrarGrupos() },
+                item("Apps ocultos") { mostrarAppsOcultos() },
+                item("Restaurar sugestões ocultas", visivel = {
+                    origemBuscaVazia && sugestoesOcultas().isNotEmpty()
+                }) { restaurarSugestoes() },
+            )),
+            TelaConfiguracoes.Pagina("gestos", "Gestos", "Guia de gestos e posição da régua", listOf(
+                item("Como usar os gestos") { mostrarGestos() },
+                TelaConfiguracoes.Item(
+                    { if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda" },
+                    { if (indiceEsquerdo) "Posição atual: esquerda" else "Posição atual: direita" },
+                ) { inverterIndice() },
+            )),
+            TelaConfiguracoes.Pagina("sistema", "Sistema", "Tela inicial padrão, atualização e backup", listOf(
+                item("Escolher tela inicial padrão") { escolherTelaInicial() },
+                item("Atualizações") { atualizador.abrir() },
+                item("Backup local") { opcoesBackup() },
+                item("Sobre esta prévia") {
+                    AlertDialog.Builder(this).setTitle("Prévia 0.1")
+                        .setMessage("Apps, favoritos e busca ficam no dispositivo. A consulta de atualização ao GitHub só acontece quando você solicita.")
+                        .setPositiveButton("Fechar", null).show()
+                },
+            )),
         )
-        if (FundoLauncher.disponivel()) {
-            val papel = if (prefs.getBoolean("mostrar_papel_de_parede", false))
-                "Ocultar papel de parede" else "Mostrar papel de parede"
-            acoes[papel] = { alternarPapelDeParede() }
+        val atalhos = listOf(
+            item("Todos os apps") { configuracoes?.dismiss(); trocar(Tela.APPS) },
+            item("Pesquisar aplicativos") { configuracoes?.dismiss(); trocar(Tela.BUSCA) },
+        )
+        TelaConfiguracoes(this, paginas, atalhos, rota).also { janela ->
+            configuracoes = janela
+            janela.setOnDismissListener { if (configuracoes === janela) configuracoes = null }
+            janela.show()
         }
-        if (buscaEstaVazia() && sugestoesOcultas().isNotEmpty()) {
-            acoes["Restaurar sugestões ocultas"] = { restaurarSugestoes() }
-        }
-        acoes["Pacote de ícones"] = { escolherPacoteDeIcones() }
-        acoes["Widget do Início"] = {
-            widget.gerenciar(raiz.width - espacoWidget.paddingLeft - espacoWidget.paddingRight)
-        }
-        acoes["Backup local"] = { opcoesBackup() }
-        AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(acoes.keys.toTypedArray()) { _, indice -> acoes.values.elementAt(indice)() }
-            .show()
     }
 
     private fun escolherTelaInicial() {

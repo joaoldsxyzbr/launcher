@@ -1,9 +1,7 @@
 """Confere o espaçamento das linhas e a preferência após reiniciar o launcher."""
-from previa_android import APP, adb, aguardar_janela, centro, encontrar, instalar, texto, tocar
+from previa_android import APP, adb, abrir_configuracoes, sair_configuracoes, aguardar_janela, centro, encontrar, instalar, texto, tocar
 
 
-def menu():
-    tocar(encontrar(lambda no: no.get("content-desc") == "Configurações", "menu do launcher"))
 
 
 def abrir_inicio():
@@ -12,9 +10,10 @@ def abrir_inicio():
 
 
 def escolher(rotulo):
-    menu()
+    abrir_configuracoes("Aparência")
     tocar(texto("Densidade da lista"))
     tocar(texto(rotulo))
+    sair_configuracoes()
 
 
 def intervalo():
@@ -24,7 +23,7 @@ def intervalo():
 def executar():
     instalar()
     abrir_inicio()
-    menu()
+    abrir_configuracoes()
     tocar(texto("Todos os apps"))
     try:
         escolher("Padrão")
@@ -37,7 +36,7 @@ def executar():
 
         adb("shell", "am", "force-stop", APP.split("/")[0])
         abrir_inicio()
-        menu()
+        abrir_configuracoes()
         tocar(texto("Todos os apps"))
         assert intervalo() == espacada, "Densidade não persistiu"
     finally:

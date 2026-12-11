@@ -1,5 +1,5 @@
 """Valida criação e expansão de grupos após previa_android.py (emulador dedicado)."""
-from previa_android import APP, adb, arvore, centro, deslizar, encontrar, texto, tocar
+from previa_android import APP, adb, abrir_configuracoes, sair_configuracoes, arvore, centro, deslizar, encontrar, texto, tocar
 
 NOME = "Meu Grupo"
 
@@ -20,7 +20,7 @@ def nomes_na_tela(nome):
 
 def executar():
     home()
-    tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "menu"))
+    abrir_configuracoes("Apps e favoritos")
     tocar(texto("Grupos de favoritos"))
     tocar(texto("Criar grupo"))
     campo = encontrar(lambda n: n.get("class") == "android.widget.EditText", "nome do grupo")
@@ -30,6 +30,7 @@ def executar():
     tocar(texto("Camera"))
     tocar(texto("Chrome"))
     tocar(botao("Salvar"))
+    sair_configuracoes()
     texto(NOME)
     assert len(nomes_na_tela("Chrome")) == 1, "Grupo deve começar recolhido"
     tocar(texto(NOME))

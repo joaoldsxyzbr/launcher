@@ -5,11 +5,9 @@ from subprocess import CalledProcessError, TimeoutExpired
 
 from PIL import Image
 
-from previa_android import APP, CAPTURAS, adb, capturar, encontrar, instalar, texto, tocar
+from previa_android import APP, CAPTURAS, adb, abrir_configuracoes, sair_configuracoes, capturar, encontrar, instalar, texto, tocar
 
 
-def menu():
-    tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "configurações"))
 
 
 def inicio():
@@ -68,8 +66,10 @@ def executar():
         adb("shell", "am", "force-stop", "com.google.android.apps.nexuslauncher")
     reiniciar()
     base = aguardar_grafite()
-    menu()
+    abrir_configuracoes("Aparência")
     tocar(texto("Mostrar papel de parede"))
+    texto("Ocultar papel de parede")
+    sair_configuracoes()
     inicio()
     for _ in range(20):
         com_papel = amostra()
@@ -98,8 +98,10 @@ def executar():
     capturar("07-papel-de-parede.png")
     reiniciar()
     assert amostra() != base, "Papel de parede não persistiu"
-    menu()
+    abrir_configuracoes("Aparência")
     tocar(texto("Ocultar papel de parede"))
+    texto("Mostrar papel de parede")
+    sair_configuracoes()
     inicio()
     aguardar_grafite()
     reiniciar()
