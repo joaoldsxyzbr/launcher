@@ -70,10 +70,23 @@ def aguardar_janela(teste, descricao):
     raise AssertionError(f"{descricao}: {ultima}")
 
 
+def instalar():
+    apk = "app/build/outputs/apk/debug/app-debug.apk"
+    for tentativa in range(3):
+        try:
+            adb("shell", "cmd", "package", "list", "packages", "android")
+            adb("install", "--no-streaming", "-t", "-r", apk)
+            return
+        except subprocess.CalledProcessError:
+            if tentativa == 2:
+                raise
+            time.sleep(6)
+
+
 def executar():
     CAPTURAS.mkdir(exist_ok=True)
     print(adb("shell", "df", "-h", "/data").decode(), flush=True)
-    adb("install", "-t", "-r", "app/build/outputs/apk/debug/app-debug.apk")
+    instalar()
     antigo = adb("shell", "cmd", "package", "resolve-activity", "--brief",
                  "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME").decode()
     papel = adb("shell", "cmd", "package", "set-home-activity", "--user", "0", APP).decode()
@@ -156,7 +169,27 @@ def executar():
     capturar("04-notificacoes-android.png")
     voltar()
     texto("FAVORITOS")
-    print("App aberto pelo favorito, Início padrão e notificações da barra do sistema conferidos.")
+    print("App aberto pelo favorito, Início padrão e notificações da barra do sistema conferidos.", flush=True)
+    tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "menu do launcher"))
+    tocar(texto("Índice à esquerda"))
+    esquerda = encontrar(lambda n: n.get("content-desc") == "Ir para C", "índice reposicionado")
+    assert centro(esquerda)[0] < largura // 4, "O índice não mudou de lado"
+    tocar(esquerda)
+    texto("Todos os apps")
+    adb("shell", "am", "start", "-W", "-n", APP)
+    texto("FAVORITOS")
+    adb("shell", "settings", "put", "system", "font_scale", "1.30")
+    try:
+        adb("shell", "am", "force-stop", APP.split("/")[0])
+        adb("shell", "am", "start", "-W", "-n", APP)
+        texto("FAVORITOS")
+        texto("Camera")
+        esquerda = encontrar(lambda n: n.get("content-desc") == "Ir para C", "lado salvo com fonte maior")
+        assert centro(esquerda)[0] < largura // 4, "O lado do índice não persistiu"
+        capturar("05-indice-esquerdo-fonte-maior.png")
+    finally:
+        adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    print("Índice à esquerda e tela com fonte de 130% conferidos.")
 
 
 if __name__ == "__main__":
