@@ -57,13 +57,9 @@ internal class FilaIcones<Chave, Valor>(private val limite: Int) {
 
     fun obter(chave: Chave): Entrada<Valor>? = memoria[chave]
 
-    fun proximo(visiveis: Iterable<Chave>): Pedido<Chave>? {
-        if (emVoo != null) return null
-        for (chave in visiveis) {
-            if (!memoria.containsKey(chave)) return Pedido(chave, geracao).also { emVoo = it }
-        }
-        return null
-    }
+    fun pedirComponente(chave: Chave): Pedido<Chave>? =
+        if (emVoo != null || memoria.containsKey(chave)) null
+        else Pedido(chave, geracao).also { emVoo = it }
 
     fun entregar(pedido: Pedido<Chave>, valor: Valor?): Boolean {
         if (pedido !== emVoo) return false
@@ -78,5 +74,20 @@ internal class FilaIcones<Chave, Valor>(private val limite: Int) {
         geracao++
         memoria.clear()
         // O trabalhador antigo pode terminar, mas não publica nem cria uma segunda tarefa em paralelo.
+    }
+}
+
+/** Ligação de uma ImageView com um componente. Uma vista reciclada recebe outra ligação. */
+internal class VinculoIcone<Chave, Valor>(private val chave: Chave) {
+    private var geracao = -1L
+    private var exibido: FilaIcones.Entrada<Valor>? = null
+
+    fun aplicar(fila: FilaIcones<Chave, Valor>, exibir: (Valor?) -> Unit) {
+        val cache = fila.obter(chave)
+        val novaGeracao = fila.geracao
+        if (geracao == novaGeracao && exibido === cache) return
+        geracao = novaGeracao
+        exibido = cache
+        exibir(cache?.valor)
     }
 }

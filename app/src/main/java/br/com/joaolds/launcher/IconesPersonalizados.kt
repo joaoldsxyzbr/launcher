@@ -99,7 +99,8 @@ internal class IconesPersonalizados(private val contexto: Context) {
             local = {
                 val dados = runCatching {
                     synchronized(ACESSO_ATOMICO) {
-                        arquivo(chave).openRead().use { IconeDados.lerLimitado(it, MAX_IMAGEM) }
+                        if (!dir.isDirectory) null else
+                            arquivo(chave).openRead().use { IconeDados.lerLimitado(it, MAX_IMAGEM) }
                     }
                 }.getOrNull()
                 dados?.let(::decodificar)?.let { BitmapDrawable(contexto.resources, it) }

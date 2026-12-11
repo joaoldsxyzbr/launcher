@@ -38,6 +38,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -137,8 +138,12 @@ class Inicio : Activity() {
     private var catalogoFalhou = false
     private val ioIcones = Executors.newSingleThreadExecutor()
     private val filaIcones = FilaIcones<String, Drawable.ConstantState>(96)
+    private var iconesPendentes = true
     private val observadorIcones = ViewTreeObserver.OnPreDrawListener {
-        ligarIconesVisiveis()
+        if (iconesPendentes) {
+            iconesPendentes = false
+            ligarIconesVisiveis()
+        }
         true
     }
     // Acessados só no executor de ícones. O mapa é lido apenas ao pedir o primeiro ícone.
@@ -147,8 +152,7 @@ class Inicio : Activity() {
     private var ativo = false
 
     private class AssociacaoIcone(val app: App) {
-        var geracao = -1L
-        var exibido: FilaIcones.Entrada<Drawable.ConstantState>? = null
+        val vinculo = VinculoIcone<String, Drawable.ConstantState>(app.chave)
     }
     private var linhas = emptyList<Linha>()
     private val secoes = linkedMapOf<String,Int>()
@@ -188,6 +192,13 @@ class Inicio : Activity() {
         widget.restaurar(savedInstanceState)
         val corpo = faixa()
         lista = ListView(this).apply {
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(view: AbsListView?, estado: Int) = Unit
+                override fun onScroll(view: AbsListView?, primeiro: Int, visiveis: Int, total: Int) {
+                    iconesPendentes = true
+                }
+            })
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> iconesPendentes = true }
             divider = null
             isVerticalScrollBarEnabled = false
             clipToPadding = false
@@ -281,7 +292,7 @@ class Inicio : Activity() {
         ativo = true
         lista.viewTreeObserver.addOnPreDrawListener(observadorIcones)
         if (!carregamentoIniciado || !catalogoMonitorado || catalogoFalhou) carregarApps()
-        lista.invalidate()
+        pedirFrameIcones()
     }
     override fun onPause() {
         ativo = false
@@ -343,7 +354,7 @@ class Inicio : Activity() {
                     catalogoFalhou = resultado.isFailure
                     resultado.onSuccess { appsInstalados = it }
                     aplicarCatalogoLocal()
-                    lista.invalidate()
+                    pedirFrameIcones()
                 }
                 recargaCatalogo.concluir(chamada)?.let(::consultarCatalogo)
             }
@@ -352,21 +363,23 @@ class Inicio : Activity() {
 
     private fun invalidarIcones() {
         filaIcones.invalidar()
+        pedirFrameIcones()
+    }
+
+    private fun pedirFrameIcones() {
+        iconesPendentes = true
         lista.invalidate()
     }
 
     private fun aplicarIcone(imagem: ImageView, associacao: AssociacaoIcone) {
-        val cache = filaIcones.obter(associacao.app.chave)
-        val geracao = filaIcones.geracao
-        if (associacao.geracao == geracao && associacao.exibido === cache) return
-        associacao.geracao = geracao
-        associacao.exibido = cache
-        imagem.setImageDrawable(cache?.valor?.newDrawable(resources)?.mutate() ?: getDrawable(R.drawable.marca))
+        associacao.vinculo.aplicar(filaIcones) { estado ->
+            imagem.setImageDrawable(estado?.newDrawable(resources)?.mutate() ?: getDrawable(R.drawable.marca))
+        }
     }
 
     private fun ligarIconesVisiveis() {
         if (!ativo || !lista.isShown || lista.childCount == 0) return
-        val visiveis = linkedMapOf<String, App>()
+        var proximo: Pair<FilaIcones.Pedido<String>, App>? = null
         for (i in 0 until lista.childCount) {
             val linha = lista.getChildAt(i) as? LinearLayout ?: continue
             if (linha.bottom <= lista.paddingTop || linha.top >= lista.height - lista.paddingBottom) continue
@@ -374,11 +387,12 @@ class Inicio : Activity() {
             val associacao = imagem.tag as? AssociacaoIcone ?: continue
             aplicarIcone(imagem, associacao)
             // A ordem da lista já põe favoritos antes de demais linhas no Início.
-            visiveis.putIfAbsent(associacao.app.chave, associacao.app)
+            if (catalogoEstavel && proximo == null) {
+                val pedido = filaIcones.pedirComponente(associacao.app.chave)
+                if (pedido != null) proximo = pedido to associacao.app
+            }
         }
-        if (!catalogoEstavel) return
-        val pedido = filaIcones.proximo(visiveis.keys) ?: return
-        val app = visiveis.getValue(pedido.chave)
+        val (pedido, app) = proximo ?: return
         val idPacote = prefs.getString("pacote_icones", null)
         val pixels = dp(36).coerceAtLeast(1)
         ioIcones.execute {
@@ -402,7 +416,7 @@ class Inicio : Activity() {
                 if (isDestroyed) return@runOnUiThread
                 filaIcones.entregar(pedido, estado)
                 // O próximo frame só aplica o cache às associações atualmente visíveis.
-                lista.invalidate()
+                pedirFrameIcones()
             }
         }
     }
@@ -1450,6 +1464,7 @@ class Inicio : Activity() {
             val antiga = imagem.tag as? AssociacaoIcone
             val associacao = if (antiga != null && antiga.app === app) antiga else AssociacaoIcone(app).also { imagem.tag = it }
             aplicarIcone(imagem, associacao)
+            iconesPendentes = true
             (linha.getChildAt(1) as TextView).apply {
                 text = app.nome
                 maxLines = 2
