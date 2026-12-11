@@ -72,6 +72,7 @@ def aguardar_janela(teste, descricao):
 
 def executar():
     CAPTURAS.mkdir(exist_ok=True)
+    print(adb("shell", "df", "-h", "/data").decode(), flush=True)
     adb("install", "-t", "-r", "app/build/outputs/apk/debug/app-debug.apk")
     antigo = adb("shell", "cmd", "package", "resolve-activity", "--brief",
                  "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME").decode()
@@ -129,7 +130,7 @@ def executar():
     x, y = centro(texto("Camera"))
     deslizar(x, y, x, y, duracao=850)
     tocar(texto("Fixar nos favoritos"))
-    voltar()
+    adb("shell", "am", "start", "-W", "-n", APP)
     texto("FAVORITOS")
     x, y = centro(texto("Camera"))
     deslizar(x, y, x, y, duracao=850)
