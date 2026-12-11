@@ -119,12 +119,19 @@ class Inicio : Activity() {
     private var tituloData: TextView? = null
     private var campo: EditText? = null
     private var tela = Tela.INICIO
-    private var apps = emptyList<App>()
-    private var appsPorId = emptyMap<String, App>()
-    private var letrasCatalogo = emptyList<String>()
-    private var indiceBusca = projetarBusca(apps)
+    private class CatalogoProjetado(
+        val instalados: List<App>,
+        val visivel: CatalogoSnapshot<App, Linha>,
+        val busca: Busca.Indice<App>,
+    )
+    private var catalogo: CatalogoProjetado? = null
+    private val apps get() = catalogo?.visivel?.apps.orEmpty()
+    private val appsPorId get() = catalogo?.visivel?.porId.orEmpty()
+    private val letrasCatalogo get() = catalogo?.visivel?.letras.orEmpty()
+    private val indiceBuscaInicial = projetarBusca(emptyList())
+    private val indiceBusca get() = catalogo?.busca ?: indiceBuscaInicial
     private val ordens = mutableMapOf<String, Pair<String, List<String>>>()
-    private var appsInstalados = emptyList<App>()
+    private val appsInstalados get() = catalogo?.instalados.orEmpty()
     private var carregando = true
     private var catalogoMonitorado = false
     private val monitorCatalogo = object : LauncherApps.Callback() {
@@ -141,6 +148,7 @@ class Inicio : Activity() {
     private var catalogoEstavel = false
     private var carregamentoIniciado = false
     private var catalogoFalhou = false
+    private var catalogoPrecisaConsulta = true
     private val ioIcones = Executors.newSingleThreadExecutor()
     private val filaIcones = FilaIcones<String, Drawable.ConstantState>(96)
     private var iconesPendentes = true
@@ -160,7 +168,7 @@ class Inicio : Activity() {
         val vinculo = VinculoIcone<String, Drawable.ConstantState>(app.chave)
     }
     private var linhas = emptyList<Linha>()
-    private val secoes = linkedMapOf<String,Int>()
+    private val secoes get() = catalogo?.visivel?.secoes.orEmpty()
     private val adaptador = Linhas()
     private val pulso = object : Runnable {
         override fun run() { atualizarHora(); relogio.postDelayed(this, 15000L) }
@@ -326,31 +334,53 @@ class Inicio : Activity() {
 
     private fun carregarApps() {
         carregamentoIniciado = true
+        catalogoPrecisaConsulta = true
         catalogoEstavel = false
         invalidarIcones()
+        pedirProjecaoCatalogo()
+    }
+
+    private fun pedirProjecaoCatalogo() {
         recargaCatalogo.pedir()?.let(::consultarCatalogo)
     }
 
     @Suppress("DEPRECATION")
     private fun consultarCatalogo(chamada: Long) {
+        val consultarSistema = catalogoPrecisaConsulta
+        val anterior = appsInstalados
         ioCatalogo.execute {
             val resultado = runCatching {
-                if (!recargaCatalogo.atual(chamada)) return@runCatching emptyList<App>()
-                val consulta = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                if (!recargaCatalogo.atual(chamada)) return@runCatching null
                 val idioma = Collator.getInstance(pt)
-                val instalados = projetarCatalogo(
-                    packageManager.queryIntentActivities(consulta, 0).asSequence()
-                        .filter { it.activityInfo.packageName != packageName },
-                    atual = { recargaCatalogo.atual(chamada) },
-                    chave = { Pair(it.activityInfo.packageName, it.activityInfo.name) },
-                ) { item ->
-                    val classe = item.activityInfo
-                    val componente = ComponentName(classe.packageName, classe.name)
-                    App(item.loadLabel(packageManager).toString().ifBlank { classe.packageName }, componente, item)
+                val ordem = compareBy<App> { it.letra == "#" }
+                    .thenComparator { a, b -> idioma.compare(a.nome, b.nome) }.thenBy { it.chave }
+                val instalados = if (!consultarSistema) anterior else {
+                    val consulta = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    projetarCatalogo(
+                        packageManager.queryIntentActivities(consulta, 0).asSequence()
+                            .filter { it.activityInfo.packageName != packageName },
+                        atual = { recargaCatalogo.atual(chamada) },
+                        chave = { Pair(it.activityInfo.packageName, it.activityInfo.name) },
+                    ) { item ->
+                        val classe = item.activityInfo
+                        val componente = ComponentName(classe.packageName, classe.name)
+                        App(item.loadLabel(packageManager).toString().ifBlank { classe.packageName }, componente, item)
+                    }.sortedWith(ordem)
                 }
-                if (!recargaCatalogo.atual(chamada)) emptyList() else
-                    instalados.sortedWith(compareBy<App> { it.letra == "#" }
-                        .thenComparator { a, b -> idioma.compare(a.nome, b.nome) }.thenBy { it.chave })
+                if (!recargaCatalogo.atual(chamada)) return@runCatching null
+                val ocultos = catalogoLocal.ocultos()
+                var mudouOrdem = false
+                val visiveis = instalados.asSequence().filterNot { it.chave in ocultos }
+                    .map { app ->
+                        val apelido = catalogoLocal.apelido(app.chave)
+                        if (apelido == null) app else {
+                            mudouOrdem = true
+                            app.copy(apelido = apelido)
+                        }
+                    }.toList().let { if (mudouOrdem) it.sortedWith(ordem) else it }
+                val snapshot = CatalogoSnapshot(visiveis, App::chave, App::letra,
+                    { Linha(titulo = it) }, { Linha(app = it) })
+                CatalogoProjetado(instalados, snapshot, projetarBusca(visiveis))
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
@@ -358,8 +388,11 @@ class Inicio : Activity() {
                     carregando = false
                     catalogoEstavel = true
                     catalogoFalhou = resultado.isFailure
-                    resultado.onSuccess { appsInstalados = it }
-                    aplicarCatalogoLocal()
+                    resultado.getOrNull()?.let {
+                        catalogoPrecisaConsulta = false
+                        publicarCatalogo(it)
+                    }
+                    if (catalogoFalhou && catalogo == null) atualizarLinhas()
                     pedirFrameIcones()
                 }
                 recargaCatalogo.concluir(chamada)?.let(::consultarCatalogo)
@@ -427,21 +460,22 @@ class Inicio : Activity() {
         }
     }
 
-    private fun aplicarCatalogoLocal() {
-        val idioma = Collator.getInstance(pt)
-        val ocultos = catalogoLocal.ocultos()
-        apps = appsInstalados.asSequence().filterNot { it.chave in ocultos }
-            .map { app ->
-                val apelido = catalogoLocal.apelido(app.chave)
-                if (apelido == null) app else app.copy(apelido = apelido)
-            }
-            .sortedWith(compareBy<App> { it.letra == "#" }
-                .thenComparator { a, b -> idioma.compare(a.nome,b.nome) }.thenBy { it.chave })
-            .toList()
-        appsPorId = apps.associateBy(App::chave)
-        letrasCatalogo = apps.map(App::letra).distinct()
-        indiceBusca = projetarBusca(apps)
+    private fun aplicarCatalogoLocal() = pedirProjecaoCatalogo()
+
+    private fun publicarCatalogo(novo: CatalogoProjetado) {
+        val naLista = tela == Tela.APPS
+        val primeira = lista.firstVisiblePosition
+        val ancora = if (naLista) linhas.getOrNull(primeira) else null
+        val deslocamento = lista.getChildAt(0)?.top?.minus(lista.paddingTop) ?: 0
+        catalogo = novo
         atualizarLinhas()
+        if (naLista && letraAposLayout == null && linhas.isNotEmpty()) {
+            val letraAtiva = ultimaLetra.takeIf { segueIndice }?.let(secoes::get)
+            val posicao = ancora?.app?.chave?.let(novo.visivel.posicoes::get)
+                ?: ancora?.titulo?.let(secoes::get)
+                ?: primeira.coerceIn(0, linhas.lastIndex)
+            lista.setSelectionFromTop(letraAtiva ?: posicao, if (letraAtiva != null) 0 else deslocamento)
+        }
     }
 
     private fun projetarBusca(catalogo: List<App>) = Busca.Indice(catalogo, App::nomeBusca) {
@@ -634,17 +668,11 @@ class Inicio : Activity() {
     private fun atualizarLinhas(apenasConsulta: Boolean = false) {
         if (apenasConsulta && tela != Tela.BUSCA) return
         val consulta = if (tela == Tela.BUSCA) campo?.text?.toString().orEmpty() else ""
-        if (!apenasConsulta) secoes.clear()
         val novasLinhas = when {
             carregando -> listOf(Linha(titulo = "Carregando os aplicativos…",aviso = true))
             tela == Tela.INICIO -> linhasInicio()
-            tela == Tela.APPS -> buildList {
-                for ((letra, grupo) in apps.groupBy { it.letra }) {
-                    secoes[letra] = size
-                    add(Linha(titulo = letra))
-                    addAll(grupo.map { Linha(app = it) })
-                }
-                if (size == 0) add(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true))
+            tela == Tela.APPS -> catalogo?.visivel?.linhas.orEmpty().ifEmpty {
+                listOf(Linha(titulo = "Nenhum aplicativo encontrado.", aviso = true))
             }
             consulta.isBlank() -> {
                 val recentes = ordem("recentes").asSequence().mapNotNull(appsPorId::get)
