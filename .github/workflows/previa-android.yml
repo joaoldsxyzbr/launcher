@@ -28,6 +28,8 @@ jobs:
           java -jar "$RUNNER_TEMP/busca-teste.jar"
       - name: Testar o roteiro de medição
         run: python3 -m unittest discover -s testes -p 'test_medir_fluidez.py'
+      - name: Verificar contrato de privacidade do gesto
+        run: python3 testes/notificacoes_contrato.py
       - name: Compilar APK de teste
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - name: Permitir aceleração KVM
@@ -49,7 +51,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/alfabeto_regressao.py && python3 testes/busca_favoritos_rolaveis.py
+          script: python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/notificacoes_emulador.py && python3 testes/alfabeto_regressao.py && python3 testes/busca_favoritos_rolaveis.py
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

@@ -5,6 +5,16 @@
     </intent></queries>
     <application android:label="Launcher" android:theme="@style/TemaLauncher"
                  android:icon="@drawable/marca" android:allowBackup="false">
+        <service android:name=".PainelNotificacoes"
+                 android:label="@string/painel_notificacoes_nome"
+                 android:exported="true"
+                 android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice"
+                       android:resource="@xml/painel_notificacoes"/>
+        </service>
         <activity android:name=".Inicio" android:exported="true" android:launchMode="singleTask"
                   android:windowSoftInputMode="adjustResize">
             <intent-filter>
