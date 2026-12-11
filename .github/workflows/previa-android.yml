@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   previa:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Valida guia de gestos e abertura no Android 17'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Revalida guia e testa Android 17 com mais memoria no AVD'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -56,7 +56,7 @@ jobs:
               if grep -Fq "system-images;android-$versao;google_apis;x86_64 " <<< "$pacotes"; then
                 echo "api=$versao" >> "$GITHUB_OUTPUT"
                 echo "imagem=$versao" >> "$GITHUB_OUTPUT"
-                echo 'ram=4096M' >> "$GITHUB_OUTPUT"
+                echo 'ram=6144M' >> "$GITHUB_OUTPUT"
                 exit 0
               fi
             done
@@ -73,7 +73,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-window -no-snapshot -gpu ${{ matrix.android == 17 && 'swiftshader' || 'swiftshader_indirect' }} -noaudio -no-boot-anim
           disable-animations: true
           script: python3 testes/previa_android.py ${{ matrix.android == 17 && '--apenas-abertura' || '' }}
       - uses: actions/upload-artifact@v4
