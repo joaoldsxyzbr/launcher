@@ -59,6 +59,7 @@ class Inicio : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private val relogio = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
+    private lateinit var fundoDoLauncher: FrameLayout
     private lateinit var raiz: LinearLayout
     private lateinit var cabecalho: LinearLayout
     private lateinit var lista: ListView
@@ -108,7 +109,9 @@ class Inicio : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
-        val janela = FrameLayout(this).apply { setBackgroundColor(fundo) }
+        val janela = FrameLayout(this)
+        fundoDoLauncher = janela
+        atualizarFundoDoLauncher()
         raiz = coluna()
         janela.addView(raiz, FrameLayout.LayoutParams(-1, -1))
         janela.setOnApplyWindowInsetsListener { view, ins ->
@@ -580,10 +583,24 @@ class Inicio : Activity() {
         carregarApps()
     }
 
+    private fun atualizarFundoDoLauncher() {
+        FundoLauncher.aplicar(window, fundoDoLauncher, fundo, prefs.getBoolean("mostrar_papel_de_parede", false))
+    }
+
+    private fun alternarPapelDeParede() {
+        val atual = prefs.getBoolean("mostrar_papel_de_parede", false)
+        prefs.edit().putBoolean("mostrar_papel_de_parede", !atual).apply()
+        atualizarFundoDoLauncher()
+    }
+
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
+        val papel = if (prefs.getBoolean("mostrar_papel_de_parede", false)) "Ocultar papel de parede" else "Mostrar papel de parede"
+        val acoes = mutableListOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão",
+            "Como usar os gestos","Sobre esta prévia")
+        if (FundoLauncher.disponivel()) acoes.add(papel)
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia")) { _, qual ->
+            .setItems(acoes.toTypedArray()) { _, qual ->
                 if (qual == 0) trocar(Tela.APPS)
                 else if (qual == 1) trocar(Tela.BUSCA)
                 else if (qual == 2) inverterIndice()
@@ -598,6 +615,7 @@ class Inicio : Activity() {
                     }
                     startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 } else if (qual == 4) mostrarGestos()
+                else if (acoes[qual] == papel) alternarPapelDeParede()
                 else AlertDialog.Builder(this).setTitle("Prévia 0.1")
                     .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
                     .setPositiveButton("Fechar",null).show()
