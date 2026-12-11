@@ -133,6 +133,9 @@ def executar():
         voltar()
         buscar_rolando("Sobre esta prévia")
         pela_barra()
+        # O ajuste volta à posição de rolagem da categoria que tinha sido aberta.
+        texto("Sistema")
+        buscar_rolando("Configurações", cima=True)
         raiz()
         print("Tela compacta ~340×455 dp e fonte 200%: rolagem, seleção e retorno confirmados.", flush=True)
     finally:
