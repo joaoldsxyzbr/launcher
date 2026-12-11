@@ -3,7 +3,7 @@
 No Android 15, o workflow "Medição e regressão de teclado Android" roda com animações ligadas, 50 atividades sintéticas, launcher de sistema antes de medir abertura e cinco amostras `am start -S -W` (TTID frio). Ele então inicia, cinco vezes, uma instrumentação de teste e guarda marcos separados:
 
 - **Linhas:** primeiro frame submetido com linhas de app visíveis e habilitadas, após o catálogo inicial. Registra o tamanho da coorte.
-- **Ícones:** o primeiro frame submetido com essa coorte ligada aos ícones finais da geração atual. Se a coorte mudar ou o ícone final estiver indisponível, a amostra falha em vez de contar o placeholder.
+- **Ícones:** o primeiro frame submetido com essa coorte ligada aos ícones finais da geração atual. A mesma chave pode aparecer numa View reciclada. Se um dos componentes da coorte não estiver visível ou não tiver o ícone final, a amostra não é aceita em vez de contar o placeholder.
 - Os dois últimos tempos começam na entrada de `Activity.onCreate` (microssegundos). O teste não chama `reportFullyDrawn`; não são o TTFD oficial nem podem ser subtraídos do TTID, que vem de outra execução e tem outra origem. Frame submetido ainda não quer dizer pixels exibidos.
 
 O relatório `medicoes/interacao-api35.json` separa durações de frame da régua, rolagem e abertura da busca por navegação Android. Cada janela começa com reset de `gfxinfo`; o p95 vem da janela, a mediana é dos p95, e o jank é ponderado pelo número de frames. A janela inclui quadros da animação perto do gesto, não é latência do dedo até o pixel nem inclui a renderização do processo do teclado. O relatório não serve para comparação entre máquinas ou promessa de FPS.

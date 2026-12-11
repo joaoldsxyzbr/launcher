@@ -11,7 +11,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import java.lang.reflect.Field;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -23,8 +24,8 @@ final class MedicaoFrameFixture implements ViewTreeObserver.OnPreDrawListener {
     private final Object fila;
     private final long origemNs;
     private final CountDownLatch concluiu = new CountDownLatch(1);
-    private final ArrayList<Item> coorte = new ArrayList<>();
-    private String problema;
+    private Map<Object, Item> coorte;
+    private volatile String quadroPendente = "sem linhas iniciais";
     private long nomesUs;
     private long iconesUs;
     private boolean fimRegistrado;
@@ -59,10 +60,13 @@ final class MedicaoFrameFixture implements ViewTreeObserver.OnPreDrawListener {
     private long micros() { return (SystemClock.elapsedRealtimeNanos() - origemNs) / 1000L; }
 
     private boolean appVisivel(ImageView imagem) {
-        return imagem.isShown() && imagem.getGlobalVisibleRect(new Rect());
+        Rect visivel = new Rect();
+        return imagem.isShown() && imagem.getGlobalVisibleRect(visivel)
+                && visivel.height() >= imagem.getHeight() && visivel.width() >= imagem.getWidth();
     }
 
-    private void prepararCoorte() {
+    private Map<Object, Item> itensVisiveis() {
+        Map<Object, Item> itens = new LinkedHashMap<>();
         for (int i = 0; i < lista.getChildCount(); i++) {
             int posicao = lista.getFirstVisiblePosition() + i;
             if (!lista.getAdapter().isEnabled(posicao)) continue;
@@ -71,26 +75,31 @@ final class MedicaoFrameFixture implements ViewTreeObserver.OnPreDrawListener {
             View filho = ((LinearLayout) linha).getChildAt(0);
             if (!(filho instanceof ImageView)) continue;
             ImageView imagem = (ImageView) filho;
-            if (imagem.getTag() != null && appVisivel(imagem)) coorte.add(new Item(imagem));
+            if (imagem.getTag() == null || !appVisivel(imagem)) continue;
+            Item item = new Item(imagem);
+            Object vinculo = campo(item.associacao, "vinculo");
+            itens.put(campo(vinculo, "chave"), item);
         }
+        return itens;
     }
 
-    private boolean finalizarComIcones() {
+    private boolean finalizarComIcones(Map<Object, Item> visiveis) {
         long geracaoFila = (Long) campo(fila, "geracao");
-        for (Item item : coorte) {
-            if (!appVisivel(item.imagem) || item.imagem.getTag() != item.associacao) {
-                problema = "A coorte mudou antes do quadro de ícones finais";
-                concluiu.countDown();
-                fimRegistrado = true;
-                return false;
+        int faltam = 0;
+        for (Object chave : coorte.keySet()) {
+            Item item = visiveis.get(chave);
+            if (item == null) {
+                faltam++;
+                continue;
             }
             Object vinculo = campo(item.associacao, "vinculo");
             Object entrada = campo(vinculo, "exibido");
             if ((Long) campo(vinculo, "geracao") != geracaoFila
                     || entrada == null || campo(entrada, "valor") == null
-                    || item.imagem.getDrawable() == null) return false;
+                    || item.imagem.getDrawable() == null) faltam++;
         }
-        return true;
+        quadroPendente = "coorte=" + coorte.size() + ", visíveis=" + visiveis.size() + ", pendentes=" + faltam;
+        return faltam == 0;
     }
 
     @Override
@@ -98,12 +107,13 @@ final class MedicaoFrameFixture implements ViewTreeObserver.OnPreDrawListener {
         if (fimRegistrado || !lista.isHardwareAccelerated()
                 || (Boolean) campo(inicio, "carregando") || lista.getAdapter() == null) return true;
         ViewTreeObserver obs = lista.getViewTreeObserver();
-        boolean primeiro = coorte.isEmpty();
+        Map<Object, Item> visiveis = itensVisiveis();
+        boolean primeiro = coorte == null;
         if (primeiro) {
-            prepararCoorte();
-            if (coorte.isEmpty()) return true;
+            if (visiveis.isEmpty()) return true;
+            coorte = visiveis;
         }
-        boolean completo = finalizarComIcones();
+        boolean completo = finalizarComIcones(visiveis);
         if (completo) fimRegistrado = true;
         if (primeiro || completo) obs.registerFrameCommitCallback(() -> {
             long marca = micros();
@@ -126,9 +136,8 @@ final class MedicaoFrameFixture implements ViewTreeObserver.OnPreDrawListener {
         if (coleta == null) throw new AssertionError("A Activity iniciou sem observador de quadro");
         try {
             if (!coleta.concluiu.await(15, TimeUnit.SECONDS)) {
-                throw new AssertionError("Sem frame final de nomes/ícones visíveis em 15 s");
+                throw new AssertionError("Sem frame final de nomes/ícones em 15 s: " + coleta.quadroPendente);
             }
-            if (coleta.problema != null) throw new AssertionError(coleta.problema);
             if (!(0 < coleta.nomesUs && coleta.nomesUs <= coleta.iconesUs)) {
                 throw new AssertionError("Marcos de frame ausentes ou fora de ordem");
             }

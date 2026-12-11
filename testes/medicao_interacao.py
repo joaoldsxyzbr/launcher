@@ -65,14 +65,6 @@ def executar():
         "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
     ttid = fluidez["measure_startup"](shell, 5)
     medidas = []
-    for _ in range(5):
-        dado = shell("am", "instrument", "-w", "-e", "fixture", "medir",
-                     PACOTE + ".test/" + PACOTE + ".WallpaperFixture")
-        try:
-            medidas.append(marcas(dado))
-        except ValueError as erro:
-            raise AssertionError(dado) from erro
-
     relatorio = {"android_api": 35, "ambiente": "avd", "ttid": ttid,
                  "marcos_desde_activity_oncreate": medidas}
     pasta_medicoes = Path("medicoes")
@@ -81,6 +73,15 @@ def executar():
         (pasta_medicoes / "interacao-api35.json").write_text(
             json.dumps(relatorio, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     salvar()
+    for _ in range(5):
+        dado = shell("am", "instrument", "-w", "-e", "fixture", "medir",
+                     PACOTE + ".test/" + PACOTE + ".WallpaperFixture")
+        try:
+            medidas.append(marcas(dado))
+            salvar()
+        except ValueError as erro:
+            raise AssertionError(dado) from erro
+
     print(json.dumps(relatorio, ensure_ascii=False), flush=True)
 
     antes = shell("cmd", "overlay", "list", "--user", "0", "android")
