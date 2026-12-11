@@ -206,7 +206,9 @@ def executar(apenas_abertura=False):
     texto("Como usar os gestos")
     encontrar(lambda n: "barra de status" in n.get("text", "").lower(), "explicação das notificações")
     capturar("06-guia-de-gestos.png")
-    tocar(texto("Entendi"))
+    tocar(encontrar(lambda n: n.get("resource-id") == "android:id/button1"
+                     and n.get("text", "").casefold() == "entendi", "fechar guia"))
+    texto("FAVORITOS")
     print("Índice à esquerda, fonte de 130% e guia de gestos conferidos.")
 
 
@@ -215,7 +217,6 @@ if __name__ == "__main__":
         executar(apenas_abertura='--apenas-abertura' in sys.argv)
     except Exception:
         try:
-            capturar("diagnostico-tela-ao-falhar.png")
             for comando in [
                 ("shell", "dumpsys", "activity", "activities"),
                 ("logcat", "-b", "crash", "-d", "-t", "100"),
@@ -225,6 +226,7 @@ if __name__ == "__main__":
                     saida = "\n".join(linha for linha in saida.splitlines()
                                       if "ResumedActivity" in linha or "topResumed" in linha)
                 print(saida, flush=True)
+            capturar("diagnostico-tela-ao-falhar.png")
             print([no.attrib.get("text") for no in arvore().iter("node")
                    if no.attrib.get("text")], flush=True)
         except Exception as erro:
