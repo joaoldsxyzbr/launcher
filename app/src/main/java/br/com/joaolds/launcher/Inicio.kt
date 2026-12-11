@@ -60,6 +60,7 @@ class Inicio : Activity() {
     private lateinit var cabecalho: LinearLayout
     private lateinit var lista: ListView
     private lateinit var indice: LinearLayout
+    private var indiceEsquerdo = false
     private val posIndice = IntArray(2)
     private var segueIndice = false
     private var alturaIndiceNoInicio = 1
@@ -129,11 +130,8 @@ class Inicio : Activity() {
         }
         corpo.addView(lista, LinearLayout.LayoutParams(0,-1,1f))
         indice = coluna().apply { gravity = Gravity.CENTER }
-        janela.addView(indice, FrameLayout.LayoutParams(dp(48),-1, Gravity.END or Gravity.TOP).apply {
-            topMargin = dp(116)
-            bottomMargin = dp(28)
-            marginEnd = dp(4)
-        })
+        indiceEsquerdo = prefs.getBoolean("indice_esquerdo", false)
+        janela.addView(indice, posicaoIndice())
         raiz.addView(corpo, LinearLayout.LayoutParams(-1,0,1f))
         setContentView(janela)
         trocar(Tela.INICIO)
@@ -311,11 +309,30 @@ class Inicio : Activity() {
         atualizarIndice()
     }
 
+    private fun posicaoIndice() = FrameLayout.LayoutParams(
+        dp(48), -1, Gravity.TOP or (if (indiceEsquerdo) Gravity.START else Gravity.END)
+    ).apply {
+        topMargin = dp(116)
+        bottomMargin = dp(28)
+        marginStart = dp(4)
+        marginEnd = dp(4)
+    }
+
+    private fun inverterIndice() {
+        indiceEsquerdo = !indiceEsquerdo
+        prefs.edit().putBoolean("indice_esquerdo", indiceEsquerdo).apply()
+        indice.layoutParams = posicaoIndice()
+        atualizarIndice()
+    }
+
     private fun atualizarIndice() {
         val mostrar = tela != Tela.BUSCA && apps.isNotEmpty()
         indice.visibility = if (mostrar) View.VISIBLE else View.GONE
-        val direita = dp(if (mostrar) 54 else 16)
-        if (lista.paddingRight != direita) lista.setPadding(dp(16), 0, direita, dp(6))
+        val inicio = dp(if (mostrar && indiceEsquerdo) 54 else 16)
+        val fim = dp(if (mostrar && !indiceEsquerdo) 54 else 16)
+        if (lista.paddingStart != inicio || lista.paddingEnd != fim) {
+            lista.setPaddingRelative(inicio, 0, fim, dp(6))
+        }
         val letras = apps.map { it.letra }.distinct()
         if (letras == letrasIndice) return
         letrasIndice = letras
@@ -449,11 +466,13 @@ class Inicio : Activity() {
     }
 
     private fun opcoes() {
+        val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos","Escolher tela inicial padrão","Sobre esta prévia")) { _, qual ->
+            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Sobre esta prévia")) { _, qual ->
                 if (qual == 0) trocar(Tela.APPS)
                 else if (qual == 1) trocar(Tela.BUSCA)
-                else if (qual == 2) {
+                else if (qual == 2) inverterIndice()
+                else if (qual == 3) {
                     if (Build.VERSION.SDK_INT >= 29) {
                         val papeis = getSystemService(RoleManager::class.java)
                         if (papeis.isRoleAvailable(RoleManager.ROLE_HOME) && !papeis.isRoleHeld(RoleManager.ROLE_HOME)) {
