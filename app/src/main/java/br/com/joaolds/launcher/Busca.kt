@@ -22,8 +22,12 @@ object Busca {
         return Nome(normalizado, normalizado.split(separadoresDePalavra).filter(String::isNotEmpty))
     }
 
-    fun grupo(texto: String): String {
-        val letra = chave(texto).firstOrNull()?.uppercaseChar()
+    fun grupo(texto: String): String = grupoDaChave(chave(texto))
+
+    fun grupo(nome: Nome): String = grupoDaChave(nome.chave)
+
+    private fun grupoDaChave(chave: String): String {
+        val letra = chave.firstOrNull()?.uppercaseChar()
         return if (letra != null && letra in 'A'..'Z') letra.toString() else "#"
     }
 
@@ -50,6 +54,49 @@ object Busca {
         val alternativos = catalogo.filter { item -> rotuloAlternativo(item)?.let { bate(it, procura) } == true }
         val diretos = (normais + alternativos).distinct()
         if (diretos.isNotEmpty()) return Resultado(diretos)
+        return talvezAproximar(catalogo, procura, termos, rotulo)
+    }
+
+    /** Projeção de uma geração do catálogo visível, em sua ordem original. */
+    internal class Indice<T>(
+        catalogo: List<T>,
+        private val rotulo: (T) -> Nome,
+        rotuloAlternativo: (T) -> String?,
+    ) {
+        private val itens = catalogo.toList()
+        private val alternativos = itens.mapNotNull { item ->
+            rotuloAlternativo(item)?.let { item to chave(it) }
+        }
+        private var ultimaConsulta: String? = null
+        private var ultimaChave: String? = null
+        private var ultimoResultado = Resultado<T>(emptyList())
+
+        fun buscar(consulta: String): Resultado<T> {
+            if (consulta == ultimaConsulta) return ultimoResultado
+            val procura = chave(consulta)
+            ultimaConsulta = consulta
+            if (procura == ultimaChave) return ultimoResultado
+            ultimaChave = procura
+            ultimoResultado = buscarNormalizado(procura)
+            return ultimoResultado
+        }
+
+        private fun buscarNormalizado(procura: String): Resultado<T> {
+            if (procura.isEmpty()) return Resultado(itens)
+            val termos = procura.split(' ')
+            val normais = ordenarNormal(itens, procura, termos, rotulo)
+            val diretos = LinkedHashSet(normais)
+            for ((item, alternativo) in alternativos) {
+                if (termos.all { it in alternativo }) diretos.add(item)
+            }
+            if (diretos.isNotEmpty()) return Resultado(diretos.toList())
+            return talvezAproximar(itens, procura, termos, rotulo)
+        }
+    }
+
+    private fun <T> talvezAproximar(
+        catalogo: List<T>, procura: String, termos: List<String>, rotulo: (T) -> Nome,
+    ): Resultado<T> {
         if (procura.length !in 4..48 || termos.size > 4 ||
             termos.none { it.length >= 4 } || termos.any { termo -> termo.any { !it.isLetterOrDigit() } }
         ) return Resultado(emptyList())

@@ -114,6 +114,10 @@ class Inicio : Activity() {
     private var campo: EditText? = null
     private var tela = Tela.INICIO
     private var apps = emptyList<App>()
+    private var appsPorId = emptyMap<String, App>()
+    private var letrasCatalogo = emptyList<String>()
+    private var indiceBusca = projetarBusca(apps)
+    private val ordens = mutableMapOf<String, Pair<String, List<String>>>()
     private var appsInstalados = emptyList<App>()
     private var carregando = true
     private var catalogoMonitorado = false
@@ -322,7 +326,14 @@ class Inicio : Activity() {
             .sortedWith(compareBy<App> { it.letra == "#" }
                 .thenComparator { a, b -> idioma.compare(a.nome,b.nome) }.thenBy { it.chave })
             .toList()
+        appsPorId = apps.associateBy(App::chave)
+        letrasCatalogo = apps.map(App::letra).distinct()
+        indiceBusca = projetarBusca(apps)
         atualizarLinhas()
+    }
+
+    private fun projetarBusca(catalogo: List<App>) = Busca.Indice(catalogo, App::nomeBusca) {
+        if (it.apelido != null) it.nomeOriginal else null
     }
 
     private fun trocar(nova: Tela) {
@@ -388,7 +399,7 @@ class Inicio : Activity() {
                     addTextChangedListener(object : TextWatcher {
                         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                            atualizarLinhas()
+                            atualizarLinhas(apenasConsulta = true)
                             lista.setSelection(0)
                         }
                         override fun afterTextChanged(s: Editable?) {}
@@ -500,35 +511,21 @@ class Inicio : Activity() {
         Toast.makeText(this, mensagem, Toast.LENGTH_SHORT).show()
     }
 
-    private fun ordem(campo: String): List<String> =
-        prefs.getString(campo,"").orEmpty().split("\n").filter { it.isNotBlank() }
+    private fun ordem(campo: String): List<String> {
+        val bruto = prefs.getString(campo, "").orEmpty()
+        ordens[campo]?.let { (anterior, ids) -> if (anterior == bruto) return ids }
+        val ids = bruto.split('\n').filter(String::isNotBlank)
+        ordens[campo] = bruto to ids
+        return ids
+    }
 
-    private fun atualizarLinhas() {
-        val porId = apps.associateBy { it.chave }
-        val favoritos = ordem("favoritos").mapNotNull(porId::get)
-        val grupos = if (tela == Tela.INICIO) gruposFavoritos.listar() else emptyList()
-        val consulta = campo?.text?.toString().orEmpty()
-        secoes.clear()
-        linhas = when {
+    private fun atualizarLinhas(apenasConsulta: Boolean = false) {
+        if (apenasConsulta && tela != Tela.BUSCA) return
+        val consulta = if (tela == Tela.BUSCA) campo?.text?.toString().orEmpty() else ""
+        if (!apenasConsulta) secoes.clear()
+        val novasLinhas = when {
             carregando -> listOf(Linha(titulo = "Carregando os aplicativos…",aviso = true))
-            tela == Tela.INICIO -> if (favoritos.isNotEmpty() || grupos.isNotEmpty()) {
-                buildList {
-                    add(Linha(titulo = "FAVORITOS"))
-                    favoritos.forEach { add(Linha(app = it)) }
-                    grupos.forEach { grupo ->
-                        add(Linha(grupo = grupo))
-                        if (grupoAberto == grupo.id) {
-                            val membros = grupo.chaves.mapNotNull(porId::get)
-                            if (membros.isEmpty()) add(Linha(titulo = "Nenhum app do grupo está disponível.", aviso = true))
-                            else membros.forEach { add(Linha(app = it, dentroDeGrupo = true)) }
-                        }
-                    }
-                }
-            } else {
-                listOf(Linha(titulo = "PARA COMEÇAR"),
-                    Linha(titulo = "Segure um aplicativo para fixar nos favoritos.",aviso = true)) +
-                    apps.take(4).map { Linha(app = it) }
-            }
+            tela == Tela.INICIO -> linhasInicio()
             tela == Tela.APPS -> buildList {
                 for ((letra, grupo) in apps.groupBy { it.letra }) {
                     secoes[letra] = size
@@ -538,17 +535,16 @@ class Inicio : Activity() {
                 if (size == 0) add(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true))
             }
             consulta.isBlank() -> {
-                val recentes = ordem("recentes").mapNotNull(porId::get)
+                val recentes = ordem("recentes").asSequence().mapNotNull(appsPorId::get)
+                val favoritos = ordem("favoritos").asSequence().mapNotNull(appsPorId::get)
                 val ocultas = sugestoesOcultas()
-                val sugestoes = (recentes.asSequence() + favoritos.asSequence() + apps.asSequence())
+                val sugestoes = (recentes + favoritos + apps.asSequence())
                     .filter { it.chave !in ocultas }.distinctBy { it.chave }.take(5).toList()
                 if (sugestoes.isEmpty()) listOf(Linha(titulo = "Digite para encontrar um aplicativo.",aviso = true))
                 else listOf(Linha(titulo = "SUGESTÕES")) + sugestoes.map { Linha(app = it) }
             }
             else -> {
-                val resultado = Busca.buscar(apps, consulta, { it.nomeBusca }) {
-                    if (it.apelido != null) it.nomeOriginal else null
-                }
+                val resultado = indiceBusca.buscar(consulta)
                 if (resultado.itens.isEmpty()) {
                     listOf(Linha(titulo = "Nenhum aplicativo encontrado.", aviso = true))
                 } else buildList {
@@ -558,8 +554,33 @@ class Inicio : Activity() {
                 }
             }
         }
-        adaptador.notifyDataSetChanged()
-        atualizarIndice()
+        if (!apenasConsulta || novasLinhas != linhas) {
+            linhas = novasLinhas
+            adaptador.notifyDataSetChanged()
+        }
+        if (!apenasConsulta) atualizarIndice()
+    }
+
+    private fun linhasInicio(): List<Linha> {
+        val favoritos = ordem("favoritos").mapNotNull(appsPorId::get)
+        val grupos = gruposFavoritos.listar()
+        if (favoritos.isEmpty() && grupos.isEmpty()) {
+            return listOf(Linha(titulo = "PARA COMEÇAR"),
+                Linha(titulo = "Segure um aplicativo para fixar nos favoritos.",aviso = true)) +
+                apps.take(4).map { Linha(app = it) }
+        }
+        return buildList {
+            add(Linha(titulo = "FAVORITOS"))
+            favoritos.forEach { add(Linha(app = it)) }
+            grupos.forEach { grupo ->
+                add(Linha(grupo = grupo))
+                if (grupoAberto == grupo.id) {
+                    val membros = grupo.chaves.mapNotNull(appsPorId::get)
+                    if (membros.isEmpty()) add(Linha(titulo = "Nenhum app do grupo está disponível.", aviso = true))
+                    else membros.forEach { add(Linha(app = it, dentroDeGrupo = true)) }
+                }
+            }
+        }
     }
 
     private fun posicaoIndice() = FrameLayout.LayoutParams(
@@ -621,8 +642,8 @@ class Inicio : Activity() {
         if (lista.paddingStart != inicio || lista.paddingEnd != fim) {
             lista.setPaddingRelative(inicio, 0, fim, dp(6))
         }
-        val letras = apps.map { it.letra }.distinct()
-        if (segueIndice || letras == letrasIndice) return
+        val letras = letrasCatalogo
+        if (tela == Tela.BUSCA || segueIndice || letras == letrasIndice) return
         letrasIndice = letras
         redimensionarIndice()
         indice.removeAllViews()
