@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   previa:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Valida launcher corrigido no emulador'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Gera prints do launcher no Android 15'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
