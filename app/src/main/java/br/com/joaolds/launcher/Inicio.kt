@@ -61,6 +61,10 @@ class Inicio : Activity() {
     private lateinit var raiz: LinearLayout
     private lateinit var cabecalho: LinearLayout
     private lateinit var lista: ListView
+    private lateinit var faixaBusca: View
+    private val posFaixaBusca = IntArray(2)
+    private var segueFaixaBusca = false
+    private var faixaBuscaCancelada = false
     private lateinit var indice: LinearLayout
     private lateinit var letraAmpliada: TextView
     private var indiceEsquerdo = false
@@ -109,7 +113,8 @@ class Inicio : Activity() {
             if (Build.VERSION.SDK_INT >= 30) {
                 val barras = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val teclado = ins.getInsets(WindowInsets.Type.ime()).bottom
-                view.setPadding(barras.left, barras.top, barras.right, maxOf(teclado,barras.bottom))
+                val gestos = ins.getInsets(WindowInsets.Type.mandatorySystemGestures()).bottom
+                view.setPadding(barras.left, barras.top, barras.right, maxOf(teclado, barras.bottom, gestos))
             } else {
                 @Suppress("DEPRECATION")
                 view.setPadding(ins.systemWindowInsetLeft, 0, ins.systemWindowInsetRight, 0)
@@ -143,6 +148,8 @@ class Inicio : Activity() {
         }
         janela.addView(letraAmpliada, posicaoLetraAmpliada())
         raiz.addView(corpo, LinearLayout.LayoutParams(-1,0,1f))
+        faixaBusca = View(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        raiz.addView(faixaBusca, LinearLayout.LayoutParams(-1,dp(28)))
         setContentView(janela)
         trocar(Tela.INICIO)
         catalogoMonitorado = runCatching {
@@ -214,6 +221,7 @@ class Inicio : Activity() {
             return
         }
         tela = nova
+        faixaBusca.visibility = if (nova == Tela.INICIO) View.VISIBLE else View.GONE
         campo = null
         tituloHora = null
         tituloData = null
@@ -423,6 +431,11 @@ class Inicio : Activity() {
                 indice.getChildAt(i)?.takeIf { it.height > 0 }?.let { it.bottom to letra }
             } else emptyList()
             segueIndice = celulasNoInicio.isNotEmpty()
+            faixaBuscaCancelada = false
+            faixaBusca.getLocationInWindow(posFaixaBusca)
+            segueFaixaBusca = !segueIndice && tela == Tela.INICIO && faixaBusca.height > 0 &&
+                evento.x >= posFaixaBusca[0] && evento.x < posFaixaBusca[0] + faixaBusca.width &&
+                evento.y >= posFaixaBusca[1] && evento.y < posFaixaBusca[1] + faixaBusca.height
         }
         if (segueIndice) {
             val acao = evento.actionMasked
@@ -455,30 +468,50 @@ class Inicio : Activity() {
             }
             return true
         }
+        if (segueFaixaBusca) {
+            when (evento.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> faixaBuscaCancelada = true
+                MotionEvent.ACTION_CANCEL -> segueFaixaBusca = false
+                MotionEvent.ACTION_UP -> {
+                    segueFaixaBusca = false
+                    if (!faixaBuscaCancelada && tela == Tela.INICIO && subiuParaPesquisar(evento)) {
+                        abrirBuscaComTeclado()
+                    }
+                }
+            }
+            return true
+        }
         if (evento.actionMasked == MotionEvent.ACTION_POINTER_DOWN) podeBuscar = false
         if (evento.actionMasked == MotionEvent.ACTION_UP && podeBuscar && tela == Tela.INICIO) {
             podeBuscar = false
-            val dx = kotlin.math.abs(evento.x - xInicial)
-            val subida = yInicial - evento.y
             val inicioDoGesto = yInicial >= raiz.height * .55f
-            if (inicioDoGesto && subida >= dp(72) && subida > dx * 1.7f &&
-                !lista.canScrollVertically(1)) {
+            if (inicioDoGesto && subiuParaPesquisar(evento) && !lista.canScrollVertically(1)) {
                 val cancelar = MotionEvent.obtain(evento)
                 cancelar.action = MotionEvent.ACTION_CANCEL
                 super.dispatchTouchEvent(cancelar)
                 cancelar.recycle()
-                trocar(Tela.BUSCA)
-                campo?.let { entrada ->
-                    entrada.requestFocus()
-                    entrada.post {
-                        getSystemService(InputMethodManager::class.java)
-                            .showSoftInput(entrada, InputMethodManager.SHOW_IMPLICIT)
-                    }
-                }
+                abrirBuscaComTeclado()
                 return true
             }
         }
         return super.dispatchTouchEvent(evento)
+    }
+
+    private fun subiuParaPesquisar(evento: MotionEvent): Boolean {
+        val subida = yInicial - evento.y
+        val lateral = kotlin.math.abs(evento.x - xInicial)
+        return subida >= dp(72) && subida > lateral * 1.7f
+    }
+
+    private fun abrirBuscaComTeclado() {
+        trocar(Tela.BUSCA)
+        campo?.let { entrada ->
+            entrada.requestFocus()
+            entrada.post {
+                getSystemService(InputMethodManager::class.java)
+                    .showSoftInput(entrada, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
     }
 
     private fun alterarFavorito(app: App) {
@@ -546,8 +579,9 @@ class Inicio : Activity() {
     private fun mostrarGestos() {
         AlertDialog.Builder(this).setTitle("Como usar os gestos")
             .setMessage(
-                "Busca: na tela inicial, deslize para cima na metade inferior, acima da barra do Android. " +
-                "Se estiver rolando os favoritos, chegue ao fim e faça um novo gesto.\n\n" +
+                "Busca: deslize para cima começando logo acima da barra do Android, " +
+                "mesmo se houver mais favoritos abaixo. No meio da lista, deslize para rolar. " +
+                "Com um único resultado, toque em Ir no teclado para abri-lo.\n\n" +
                 "Apps: arraste ou toque nas letras da lateral. Você pode escolher o lado no menu.\n\n" +
                 "Notificações: puxe a barra de status do Android, no topo da tela.\n\n" +
                 "Favoritos: segure um app para fixar, mover ou remover."
