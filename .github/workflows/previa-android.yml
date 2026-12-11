@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   previa:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Valida launcher padrao e compara Android 15 e 17'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Revalida HOME e busca o SDK Android 17 pelo caminho oficial'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -45,7 +45,13 @@ jobs:
             echo 'imagem=35' >> "$GITHUB_OUTPUT"
             echo 'ram=2048M' >> "$GITHUB_OUTPUT"
           else
-            pacotes="$(sdkmanager --list --channel=0)"
+            sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            gerenciador="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            if [[ ! -x "$gerenciador" ]]; then
+              gerenciador="$(find "$sdk/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+            fi
+            test -x "$gerenciador"
+            pacotes="$("$gerenciador" --list --channel=0)"
             for versao in 37.0 37; do
               if grep -Fq "system-images;android-$versao;google_apis;x86_64 " <<< "$pacotes"; then
                 echo "api=$versao" >> "$GITHUB_OUTPUT"
