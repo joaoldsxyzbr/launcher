@@ -48,7 +48,7 @@ internal class AtualizadorLauncher(private val atividade: Activity) {
         // URLs concedidas ao instalador são únicas e nunca reaproveitadas.
         pasta.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
         val base = UUID.randomUUID().toString()
-        val temporario = File(pasta, "$base.part")
+        val temporario = File(pasta, "rascunho-$base.apk")
         val arquivo = File(pasta, "$base.apk")
         try {
             AtualizacaoGitHub.baixar(release, temporario)
@@ -76,14 +76,14 @@ internal class AtualizadorLauncher(private val atividade: Activity) {
         }
         if (hexadecimal(digest.digest()) != release.sha256) throw ErroAtualizacao("O arquivo não confere com o GitHub.")
         val atual = pacote(instalado())
-            val candidato = atividade.packageManager.getPackageArchiveInfo(arquivo.absolutePath, flagsAssinatura())?.let(::pacote)
-            val erro = when (validarAtualizacao(atual, candidato)) {
-                Compatibilidade.OK -> null
-                Compatibilidade.APK_INVALIDO -> "O arquivo baixado não é um APK Android válido."
-                Compatibilidade.OUTRO_APP -> "O APK publicado pertence a outro aplicativo. Nada foi instalado."
-                Compatibilidade.MESMA_OU_ANTERIOR -> "A versão publicada não é mais nova do que a instalada."
-                Compatibilidade.ASSINATURA_DIFERENTE -> "O APK publicado tem outra assinatura. Esta instalação não pode ser atualizada por cima. APKs de teste podem usar assinaturas diferentes."
-            }
+        val candidato = atividade.packageManager.getPackageArchiveInfo(arquivo.absolutePath, flagsAssinatura())?.let(::pacote)
+        val erro = when (validarAtualizacao(atual, candidato)) {
+            Compatibilidade.OK -> null
+            Compatibilidade.APK_INVALIDO -> "O arquivo baixado não é um APK Android válido."
+            Compatibilidade.OUTRO_APP -> "O APK publicado pertence a outro aplicativo. Nada foi instalado."
+            Compatibilidade.MESMA_OU_ANTERIOR -> "A versão publicada não é mais nova do que a instalada."
+            Compatibilidade.ASSINATURA_DIFERENTE -> "O APK publicado tem outra assinatura. Esta instalação não pode ser atualizada por cima. APKs de teste podem usar assinaturas diferentes."
+        }
         if (erro != null) throw ErroAtualizacao(erro)
     }
 
