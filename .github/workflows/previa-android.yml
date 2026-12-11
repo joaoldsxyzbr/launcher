@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   previa:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Gera prints do launcher no Android 15'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Confere launcher e preserva capturas do emulador'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -43,6 +43,7 @@ jobs:
           disable-animations: true
           script: python3 testes/previa_android.py
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: launcher-previa-android
           path: |
