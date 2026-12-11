@@ -57,6 +57,7 @@ class Inicio : Activity() {
     private val destaque = Color.rgb(227,239,152)
     private val pt = Locale.forLanguageTag("pt-BR")
     private val io = Executors.newSingleThreadExecutor()
+    private val atalhosFavoritos by lazy { AtalhosFavoritos(this, io) }
     private val relogio = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
     private lateinit var raiz: LinearLayout
@@ -138,6 +139,12 @@ class Inicio : Activity() {
                 alterarFavorito(app); true
             }
         }
+        lista.setOnTouchListener(GestoFavorito<App>(
+            encontrar = { posicao ->
+                linhas.getOrNull(posicao)?.app?.takeIf { ehFavoritoNaTela(it) }
+            },
+            aoSoltar = ::mostrarAtalhosFavorito
+        ))
         corpo.addView(lista, LinearLayout.LayoutParams(0,-1,1f))
         indice = coluna().apply { gravity = Gravity.CENTER }
         indiceEsquerdo = prefs.getBoolean("indice_esquerdo", false)
@@ -542,6 +549,17 @@ class Inicio : Activity() {
         }
     }
 
+    private fun ehFavoritoNaTela(app: App): Boolean =
+        tela == Tela.INICIO && app.chave in ordem("favoritos")
+
+    private fun mostrarAtalhosFavorito(app: App) {
+        if (!ehFavoritoNaTela(app)) return
+        atalhosFavoritos.mostrar(app.nome, app.componente,
+            aindaValido = { ehFavoritoNaTela(app) },
+            abrir = { abrir(app) }
+        )
+    }
+
     private fun alterarFavorito(app: App) {
         val atual = ordem("favoritos")
         val posicao = atual.indexOf(app.chave)
@@ -557,7 +575,14 @@ class Inicio : Activity() {
             }
             acoes["Remover dos favoritos"] = { atual.filterNot { it == app.chave } }
         }
-        AlertDialog.Builder(this).setTitle(app.nome).setItems(acoes.keys.toTypedArray()) { _, opcao ->
+        val opcoes = acoes.keys.toMutableList()
+        if (ehFavoritoNaTela(app)) opcoes.add("Ações rápidas")
+        AlertDialog.Builder(this).setTitle(app.nome).setItems(opcoes.toTypedArray()) { _, opcao ->
+            if (opcoes[opcao] == "Ações rápidas") {
+                // Aguarda o fechamento do menu para que a janela volte a receber foco.
+                lista.postDelayed({ mostrarAtalhosFavorito(app) }, 150L)
+                return@setItems
+            }
             val novos = acoes.values.elementAt(opcao).invoke()
             prefs.edit().putString("favoritos",novos.joinToString("\n")).apply()
             atualizarLinhas()

@@ -26,6 +26,8 @@ jobs:
         run: |
           kotlinc app/src/main/java/br/com/joaolds/launcher/Busca.kt testes/BuscaTeste.kt -include-runtime -d "$RUNNER_TEMP/busca-teste.jar"
           java -jar "$RUNNER_TEMP/busca-teste.jar"
+      - name: Testar o roteiro de medição
+        run: python3 -m unittest discover -s testes -p 'test_medir_fluidez.py'
       - name: Compilar APK de teste
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - name: Permitir aceleração KVM
