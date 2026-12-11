@@ -41,7 +41,9 @@ import java.util.concurrent.Executors
 
 class Inicio : Activity() {
     private data class App(val nome: String, val componente: ComponentName, val icone: Drawable?) {
-        val chave: String get() = componente.flattenToShortString()
+        val chave = componente.flattenToShortString()
+        val nomeBusca = Busca.chave(nome)
+        val letra = Busca.grupo(nome)
     }
     private enum class Tela { INICIO, APPS, BUSCA }
     private data class Linha(val app: App? = null, val titulo: String = "", val aviso: Boolean = false)
@@ -181,7 +183,7 @@ class Inicio : Activity() {
                             runCatching { item.loadIcon(packageManager) }.getOrNull())
                     }
                     .distinctBy { it.chave }
-                    .sortedWith(compareBy<App> { Busca.grupo(it.nome) == "#" }
+                    .sortedWith(compareBy<App> { it.letra == "#" }
                         .thenComparator { a, b -> idioma.compare(a.nome,b.nome) }.thenBy { it.chave })
                     .toList()
             }
@@ -278,7 +280,7 @@ class Inicio : Activity() {
                     apps.take(4).map { Linha(app = it) }
             }
             tela == Tela.APPS -> buildList {
-                for ((letra, grupo) in apps.groupBy { Busca.grupo(it.nome) }) {
+                for ((letra, grupo) in apps.groupBy { it.letra }) {
                     secoes[letra] = size
                     add(Linha(titulo = letra))
                     addAll(grupo.map { Linha(app = it) })
@@ -286,12 +288,24 @@ class Inicio : Activity() {
                 if (size == 0) add(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true))
             }
             consulta.isBlank() -> {
-                val sugestoes = (ordem("recentes").mapNotNull(porId::get) + favoritos).distinctBy { it.chave }.take(6)
+                val recentes = ordem("recentes").mapNotNull(porId::get)
+                val sugestoes = (recentes + favoritos + apps.take(5)).distinctBy { it.chave }.take(5)
                 if (sugestoes.isEmpty()) listOf(Linha(titulo = "Digite para encontrar um aplicativo.",aviso = true))
                 else listOf(Linha(titulo = "SUGESTÕES")) + sugestoes.map { Linha(app = it) }
             }
-            else -> apps.filter { Busca.bate(it.nome,consulta) }.map { Linha(app = it) }
-                .ifEmpty { listOf(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true)) }
+            else -> {
+                val prefixo = Busca.chave(consulta)
+                val termos = prefixo.split(Regex("\\s+")).filter(String::isNotEmpty)
+                apps.filter { app -> termos.all { it in app.nomeBusca } }
+                    .sortedBy { app ->
+                        when {
+                            app.nomeBusca == prefixo -> 0
+                            app.nomeBusca.startsWith(prefixo) -> 1
+                            else -> 2
+                        }
+                    }.map { Linha(app = it) }
+                    .ifEmpty { listOf(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true)) }
+            }
         }
         adaptador.notifyDataSetChanged()
         atualizarIndice()
@@ -302,7 +316,7 @@ class Inicio : Activity() {
         indice.visibility = if (mostrar) View.VISIBLE else View.GONE
         val direita = dp(if (mostrar) 54 else 16)
         if (lista.paddingRight != direita) lista.setPadding(dp(16), 0, direita, dp(6))
-        val letras = apps.map { Busca.grupo(it.nome) }.distinct()
+        val letras = apps.map { it.letra }.distinct()
         if (letras == letrasIndice) return
         letrasIndice = letras
         indice.removeAllViews()
@@ -398,10 +412,21 @@ class Inicio : Activity() {
 
     private fun alterarFavorito(app: App) {
         val atual = ordem("favoritos")
-        val marcado = app.chave in atual
-        val r = if (marcado) "Remover dos favoritos" else "Fixar nos favoritos"
-        AlertDialog.Builder(this).setTitle(app.nome).setItems(arrayOf(r)) { _, _ ->
-            val novos = if (marcado) atual.filterNot { it == app.chave } else atual + app.chave
+        val posicao = atual.indexOf(app.chave)
+        val acoes = linkedMapOf<String, () -> List<String>>()
+        if (posicao < 0) {
+            acoes["Fixar nos favoritos"] = { atual + app.chave }
+        } else {
+            if (posicao > 0) acoes["Mover para cima"] = {
+                atual.toMutableList().apply { add(posicao - 1, removeAt(posicao)) }
+            }
+            if (posicao < atual.lastIndex) acoes["Mover para baixo"] = {
+                atual.toMutableList().apply { add(posicao + 1, removeAt(posicao)) }
+            }
+            acoes["Remover dos favoritos"] = { atual.filterNot { it == app.chave } }
+        }
+        AlertDialog.Builder(this).setTitle(app.nome).setItems(acoes.keys.toTypedArray()) { _, opcao ->
+            val novos = acoes.values.elementAt(opcao).invoke()
             prefs.edit().putString("favoritos",novos.joinToString("\n")).apply()
             atualizarLinhas()
         }.show()
