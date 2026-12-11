@@ -10,10 +10,11 @@ ET.register_namespace("android", ANDROID[1:-1])
 CENARIOS = (50, 250, 500)
 
 
-def criar_manifesto(quantidade):
+def criar_manifesto(quantidade, versao=1):
     if quantidade not in CENARIOS:
         raise ValueError("Escolha um dos conjuntos sintéticos: 50, 250 ou 500.")
-    raiz = ET.Element("manifest", package=PACOTE)
+    raiz = ET.Element("manifest", {"package": PACOTE, ANDROID + "versionCode": str(versao)})
+    nome = "Fixture" if versao == 1 else "Atualizado"
     ET.SubElement(raiz, "uses-sdk", {ANDROID + "minSdkVersion": "26", ANDROID + "targetSdkVersion": "35"})
     app = ET.SubElement(raiz, "application", {ANDROID + "label": "Launcher fixture", ANDROID + "hasCode": "false",
                                                 ANDROID + "icon": "@android:drawable/ic_menu_info_details"})
@@ -24,7 +25,7 @@ def criar_manifesto(quantidade):
             ANDROID + "name": f".App{i:03}",
             ANDROID + "targetActivity": "android.app.Activity",
             ANDROID + "exported": "true",
-            ANDROID + "label": f"{letra} Fixture {i:03}",
+            ANDROID + "label": f"{letra} {nome} {i:03}",
         })
         filtro = ET.SubElement(alias, "intent-filter")
         ET.SubElement(filtro, "action", {ANDROID + "name": "android.intent.action.MAIN"})
@@ -45,6 +46,7 @@ def contagens(saida):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("quantidade", type=int, choices=CENARIOS, nargs="?")
+    cli.add_argument("--versao", type=int, choices=(1, 2), default=1)
     cli.add_argument("--validar", type=int, choices=(0,) + CENARIOS)
     args = cli.parse_args()
     if args.validar is not None and args.quantidade is None:
@@ -54,6 +56,6 @@ if __name__ == "__main__":
             cli.exit(1, f"Esperado {args.validar}, encontrado {sinteticos} sintéticos.\n")
         print(f'{{"atividades_sinteticas": {sinteticos}, "atividades_preexistentes": {outros}}}')
     elif args.validar is None and args.quantidade is not None:
-        print(criar_manifesto(args.quantidade))
+        print(criar_manifesto(args.quantidade, args.versao))
     else:
         cli.error("Informe a quantidade para gerar ou --validar para contar.")
