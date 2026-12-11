@@ -35,8 +35,8 @@ def executar(versao_1, versao_2):
     antes = aguardar_lista("Chrome")
     assert antes[0] == "C", antes
     assert "C Fixture 002" not in antes
+    assert b"Success" in adb("install", "--no-streaming", "-t", versao_1)
     try:
-        assert b"Success" in adb("install", "--no-streaming", "-t", versao_1)
         aguardar_lista("C Fixture 002", ancora="C")
         assert b"Success" in adb("install", "--no-streaming", "-t", "-r", versao_2)
         aguardar_lista("C Atualizado 002", sem="C Fixture 002", ancora="C")
@@ -47,6 +47,11 @@ def executar(versao_1, versao_2):
     finally:
         assert b"Success" in adb("uninstall", PACOTE)
     aguardar_lista("Chrome", sem="C Atualizado 002", ancora="C")
+    tocar(encontrar(lambda no: no.get("content-desc") == "Configurações", "configurações"))
+    tocar(texto("Pesquisar aplicativos"))
+    tocar(encontrar(lambda no: no.get("class") == "android.widget.EditText", "campo da busca"))
+    adb("shell", "input", "text", "C%sAtualizado%s002")
+    texto("Nenhum aplicativo encontrado.")
     assert adb("shell", "pidof", nome_launcher).strip() == pid
     print("Catálogo incremental: instalação, versão nova, desativação, reativação e remoção; âncora C e processo preservados.")
 
