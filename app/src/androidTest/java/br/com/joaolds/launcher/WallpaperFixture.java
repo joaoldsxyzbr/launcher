@@ -11,7 +11,20 @@ import android.os.Bundle;
 
 /** Usado somente no APK de teste instalado no AVD descartável. */
 public final class WallpaperFixture extends Instrumentation {
-    private boolean testarIndice;
+    private volatile boolean testarIndice;
+    private volatile Inicio inicioEmTeste;
+
+    Inicio inicioEmTeste() {
+        return inicioEmTeste;
+    }
+
+    @Override
+    public void callActivityOnResume(Activity activity) {
+        super.callActivityOnResume(activity);
+        if (testarIndice && activity instanceof Inicio) {
+            inicioEmTeste = (Inicio) activity;
+        }
+    }
 
     @Override
     public void onCreate(Bundle args) {
