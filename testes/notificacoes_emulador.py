@@ -2,7 +2,7 @@
 import argparse
 import re
 
-from previa_android import adb, arvore, capturar, deslizar, encontrar, tocar, voltar, CAPTURAS
+from previa_android import APP, adb, arvore, capturar, deslizar, encontrar, tocar, voltar, CAPTURAS
 
 
 IDS_PAINEL = {"notification_panel", "notification_stack_scroller", "quick_settings_panel",
@@ -31,7 +31,7 @@ def testar(ativo):
     esperado = "O gesto está ligado." if ativo else "O gesto está desligado."
     descricao = encontrar(lambda no: esperado in no.get("text", ""), "estado do gesto")["text"]
     assert "Não lê a tela, mensagens ou notificações" in descricao
-    capturar("07-consentimento-notificacoes.png")
+    capturar("09-consentimento-ativo.png" if ativo else "07-consentimento-desligado.png")
     tocar(encontrar(lambda no: no.get("resource-id") == "android:id/button2", "fechar sem alterar a opção"))
     menu()
     raiz = next(arvore().iter("node"))
@@ -54,7 +54,40 @@ def testar(ativo):
     print("Estado do gesto, aviso e abertura do painel conferidos.")
 
 
+def configurar_no_emulador():
+    assert adb("shell", "getprop", "ro.kernel.qemu").decode().strip() == "1", "Não execute em aparelho real"
+    tocar(menu())
+    tocar(encontrar(lambda no: no.get("text") == "Gesto de notificações", "opção do gesto"))
+    tocar(encontrar(lambda no: no.get("resource-id") == "android:id/button1", "aceitar e abrir configurações"))
+    servico = lambda no: no.get("text", "").casefold() == "launcher: gesto de notificações"
+    try:
+        tocar(encontrar(servico, "serviço em Acessibilidade", segundos=7))
+    except AssertionError:
+        tocar(encontrar(lambda no: no.get("text", "").casefold() in {
+            "downloaded apps", "installed apps", "apps transferidos por download", "apps instalados"
+        }, "apps de acessibilidade instalados", segundos=8))
+        tocar(encontrar(servico, "serviço instalado"))
+    tocar(encontrar(lambda no: no.get("class") == "android.widget.Switch"
+                    and no.get("checked") == "false", "interruptor do serviço"))
+    tocar(encontrar(lambda no: no.get("text", "").casefold() in {"allow", "permitir", "ok"}
+                    and no.get("class") == "android.widget.Button",
+                    "consentimento do Android no emulador"))
+    adb("shell", "am", "start", "-W", "-n", APP)
+    menu()
+    testar(True)
+    tocar(menu())
+    tocar(encontrar(lambda no: no.get("text") == "Gesto de notificações", "opção do gesto"))
+    tocar(encontrar(lambda no: no.get("resource-id") == "android:id/button3", "desligar o gesto"))
+    testar(False)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--ativado-manualmente", action="store_true")
-    testar(parser.parse_args().ativado_manualmente)
+    parser.add_argument("--simular-opt-in-no-emulador", action="store_true")
+    args = parser.parse_args()
+    if args.simular_opt_in_no_emulador:
+        testar(False)
+        configurar_no_emulador()
+    else:
+        testar(args.ativado_manualmente)
