@@ -2,19 +2,14 @@ package br.com.joaolds.launcher
 
 // Rode com os mesmos arquivos Kotlin puros dos demais testes de testes/kotlin.
 private fun verificarSnapshot() {
-    val tipo = runCatching { Class.forName("br.com.joaolds.launcher.CatalogoSnapshot") }.getOrNull()
-    check(tipo != null) { "Falta o snapshot pré-calculado de catálogo" }
-    val ordenados = ('A'..'Z').flatMap { letra -> (1..24).map { "$letra-$it" } }
-    val chave: (String) -> String = { it }
-    val secao: (String) -> String = { it.first().toString() }
-    val linha: (String) -> String = { "item:$it" }
-    val cabecalho: (String) -> String = { "secao:$it" }
-    val snapshot = tipo.constructors.single().newInstance(ordenados, chave, secao, cabecalho, linha)
-    val linhas = tipo.getMethod("getLinhas").invoke(snapshot) as List<*>
-    val secoes = tipo.getMethod("getSecoes").invoke(snapshot) as Map<*, *>
-    val posicoes = tipo.getMethod("getPosicoes").invoke(snapshot) as Map<*, *>
-    check(linhas.size == 650 && linhas[75] == "secao:D")
-    check(secoes["F"] == 125 && posicoes["F-2"] == 127)
+    val ordenados = ('A'..'Z').flatMap { letra -> (1..24).map { "$letra-$it" } }.toMutableList()
+    val snapshot = CatalogoSnapshot(ordenados, { it }, { it.first().toString() },
+        { "secao:$it" }, { "item:$it" })
+    ordenados.clear()
+    check(snapshot.apps.size == 624 && snapshot.porId["D-2"] == "D-2")
+    check(snapshot.linhas.size == 650 && snapshot.linhas[75] == "secao:D")
+    check(snapshot.secoes["F"] == 125 && snapshot.posicoes["F-2"] == 127)
+    check(snapshot.letras == ('A'..'Z').map(Char::toString))
 }
 
 private fun verificarDeltaIcone() {
@@ -22,45 +17,52 @@ private fun verificarDeltaIcone() {
     val fora = checkNotNull(fila.pedirComponente("fora"))
     check(fila.entregar(fora, "fora"))
     val alvo = checkNotNull(fila.pedirComponente("alvo"))
-    val invalidar = FilaIcones::class.java.methods.singleOrNull {
-        it.name == "invalidarOnde" && it.parameterCount == 1
-    }
-    check(invalidar != null) { "Falta invalidação seletiva de ícones" }
-    val teste: (String) -> Boolean = { it == "alvo" }
-    invalidar.invoke(fila, teste)
+    fila.invalidarOnde { it == "alvo" }
     check(!fila.entregar(alvo, "obsoleto") && fila.obter("fora")?.valor == "fora")
     check(fila.pedirComponente("alvo") != null)
+
+    val outraFila = FilaIcones<String, String>(4)
+    val emVoo = checkNotNull(outraFila.pedirComponente("nao-afetado"))
+    outraFila.invalidarOnde { it == "alvo" }
+    check(outraFila.entregar(emVoo, "válido"))
 }
 
 private fun verificarEventosCoalescidos() {
-    val tipo = runCatching { Class.forName("br.com.joaolds.launcher.MudancasCatalogo") }.getOrNull()
-    check(tipo != null) { "Falta preservar pacotes distintos enquanto uma atualização está em voo" }
-    val eventos = tipo.constructors.single().newInstance()
-    val pacote = tipo.getMethod("marcarPacote", String::class.java)
-    val integral = tipo.getMethod("marcarIntegral")
-    val capturar = tipo.getMethod("fotografar")
-    pacote.invoke(eventos, "b")
-    val antiga = capturar.invoke(eventos)
-    pacote.invoke(eventos, "a")
-    pacote.invoke(eventos, "b")
-    val recente = capturar.invoke(eventos)
-    val lote = recente.javaClass
-    val confirmar = tipo.getMethod("confirmar", lote)
-    val pacotes = lote.getMethod("getPacotes")
-    val ehIntegral = lote.getMethod("getIntegral")
-    check(pacotes.invoke(antiga) == setOf("b"))
-    check(pacotes.invoke(recente) == setOf("b", "a"))
-    confirmar.invoke(eventos, antiga)
-    check(pacotes.invoke(capturar.invoke(eventos)) == setOf("b", "a"))
-    confirmar.invoke(eventos, recente)
-    check(pacotes.invoke(capturar.invoke(eventos)) == emptySet<String>())
-    integral.invoke(eventos)
-    pacote.invoke(eventos, "c")
-    check(ehIntegral.invoke(capturar.invoke(eventos)) == true)
+    val eventos = MudancasCatalogo()
+    eventos.marcarPacote("b")
+    val antiga = eventos.fotografar()
+    eventos.marcarPacote("a")
+    eventos.marcarPacote("b")
+    val recente = eventos.fotografar()
+    check(antiga.pacotes == setOf("b"))
+    check(recente.pacotes == setOf("b", "a"))
+    eventos.confirmar(antiga)
+    check(eventos.fotografar().pacotes == setOf("b", "a"))
+    eventos.confirmar(recente)
+    check(eventos.fotografar().pacotes.isEmpty())
+    eventos.marcarIntegral()
+    eventos.marcarPacote("c")
+    check(eventos.fotografar().integral)
+    val integracao = eventos.fotografar()
+    eventos.marcarPacote("c") // atualização depois da foto do mesmo pacote não pode ser confirmada
+    eventos.confirmar(integracao)
+    check(eventos.fotografar().integral && eventos.fotografar().pacotes == setOf("c"))
+}
+
+private fun verificarMesclaPorPacote() {
+    data class Entrada(val nome: String, val pacote: String)
+    val ordem = compareBy<Entrada> { it.nome }
+    val mantem = Entrada("B", "nao-alterado")
+    val anterior = listOf(Entrada("A", "substituir"), mantem, Entrada("C", "substituir"), Entrada("D", "remover"))
+    val atualizados = listOf(Entrada("Z", "substituir"), Entrada("E", "substituir"), Entrada("F", "novo"))
+    val fim = mesclarPacotes(anterior, atualizados, setOf("substituir", "remover", "novo"), Entrada::pacote, ordem)
+    check(fim.map { it.nome } == listOf("B", "E", "F", "Z"))
+    check(fim.first() === mantem)
 }
 
 fun main() {
     verificarEventosCoalescidos()
+    verificarMesclaPorPacote()
     verificarSnapshot()
     verificarDeltaIcone()
     val recarga = RecargaCatalogo()
@@ -120,5 +122,5 @@ fun main() {
     var chamadas = 0
     val interrompido = projetarCatalogo((1..500).asSequence(), { chamadas < 2 }, { it }) { ++chamadas }
     check(interrompido == listOf(1, 2) && chamadas == 2)
-    println("Catálogo: 500 pedidos, 2 execuções e 1 geração publicável; fila e invalidação de ícones OK.")
+    println("Catálogo: snapshot com 624 apps; mescla e ordem por pacote, invalidação seletiva e coalescimento OK.")
 }
