@@ -13,12 +13,17 @@ import org.json.JSONObject
 internal data class ReleaseLauncher(val tag: String, val url: String, val bytes: Long, val sha256: String)
 internal class ErroAtualizacao(val motivo: String, causa: Throwable? = null) : IOException(motivo, causa)
 
-internal object AtualizacaoGitHub {
+internal interface CanalAtualizacao {
+    fun release(): ReleaseLauncher
+    fun baixar(release: ReleaseLauncher, destino: File)
+}
+
+internal object AtualizacaoGitHub : CanalAtualizacao {
     private const val API = "https://api.github.com/repos/joaoldsxyzbr/launcher/releases/latest"
     private const val MAX_METADATA = 256 * 1024
     private const val MAX_APK = 64L * 1024 * 1024
 
-    fun release(): ReleaseLauncher {
+    override fun release(): ReleaseLauncher {
         val conexao = conexao(API)
         try {
             conexao.setRequestProperty("Accept", "application/vnd.github+json")
@@ -55,7 +60,7 @@ internal object AtualizacaoGitHub {
         }
     }
 
-    fun baixar(release: ReleaseLauncher, destino: File) {
+    override fun baixar(release: ReleaseLauncher, destino: File) {
         require(urlOficialDoApk(release.tag, release.url) && release.bytes in 1..MAX_APK)
         var url = release.url
         repeat(4) { tentativa ->

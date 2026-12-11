@@ -14,7 +14,10 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
 
-internal class AtualizadorLauncher(private val atividade: Activity) {
+internal class AtualizadorLauncher(
+    private val atividade: Activity,
+    private val canal: CanalAtualizacao = AtualizacaoGitHub
+) {
     private val executor = Executors.newSingleThreadExecutor()
     private var dialogo: AlertDialog? = null
     private var ocupado = false
@@ -34,7 +37,7 @@ internal class AtualizadorLauncher(private val atividade: Activity) {
         }
         val versao = instalado().versionName.orEmpty()
         mostrar("Atualizações", "Versão instalada: $versao\n\nA consulta ao GitHub só acontece quando você tocar em Verificar. O launcher não envia sua lista de apps ou favoritos.", "Verificar") {
-            executar("Consultando versões no GitHub…", AtualizacaoGitHub::release) { release ->
+            executar("Consultando versões no GitHub…", canal::release) { release ->
                 mostrar("Atualizações", "Versão publicada: ${release.tag}.\n\nBaixe o APK para verificar se ele é mais novo e tem a mesma assinatura desta instalação.", "Baixar e verificar") {
                     executar("Baixando e verificando o APK…", { prepararApk(release) }, ::oferecerInstalacao)
                 }
@@ -51,7 +54,7 @@ internal class AtualizadorLauncher(private val atividade: Activity) {
         val temporario = File(pasta, "rascunho-$base.apk")
         val arquivo = File(pasta, "$base.apk")
         try {
-            AtualizacaoGitHub.baixar(release, temporario)
+            canal.baixar(release, temporario)
             validarApk(temporario, release)
             if (!temporario.renameTo(arquivo)) throw ErroAtualizacao("Não foi possível preparar o arquivo para o instalador.")
             return Pronto(arquivo, release)
