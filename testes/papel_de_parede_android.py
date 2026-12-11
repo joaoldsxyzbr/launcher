@@ -1,18 +1,22 @@
-"""Valida papel de parede no Android 14+ após a prévia, com wallpaper padrão do AVD."""
+"""Valida papel de parede no Android 14+ isoladamente, com o wallpaper padrão do AVD."""
 import struct
 import time
 
-from previa_android import APP, adb, capturar, encontrar, texto, tocar
+from previa_android import APP, CAPTURAS, adb, capturar, encontrar, instalar, texto, tocar
 
 
 def menu():
     tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "configurações"))
 
 
+def inicio():
+    encontrar(lambda n: n.get("text") in {"PARA COMEÇAR", "FAVORITOS"}, "início do launcher")
+
+
 def reiniciar():
     adb("shell", "am", "force-stop", APP.split("/")[0])
     adb("shell", "am", "start", "-W", "-n", APP)
-    texto("FAVORITOS")
+    inicio()
 
 
 def amostra():
@@ -31,11 +35,15 @@ def amostra():
 def executar():
     if int(adb("shell", "getprop", "ro.build.version.sdk")) < 34:
         return
-    texto("FAVORITOS")
+    CAPTURAS.mkdir(exist_ok=True)
+    instalar()
+    perfil = adb("shell", "cmd", "package", "set-home-activity", "--user", "0", APP)
+    assert b"Success" in perfil, perfil
+    reiniciar()
     base = amostra()
     menu()
     tocar(texto("Mostrar papel de parede"))
-    texto("FAVORITOS")
+    inicio()
     for _ in range(20):
         com_papel = amostra()
         if com_papel != base:
@@ -44,17 +52,17 @@ def executar():
     if com_papel == base:
         capturar("diagnostico-papel-de-parede.png")
         print(f"Pixels fundo antes={base}; depois={com_papel}", flush=True)
-        prefs = adb("shell", "run-as", APP.split("/")[0], "ls", "shared_prefs")
+        prefs = adb("shell", "run-as", APP.split("/")[0], "ls", "shared_prefs").decode(errors="replace")
         for arquivo in prefs.splitlines():
             if arquivo.endswith(".xml"):
-                dados = adb("shell", "run-as", APP.split("/")[0], "cat", f"shared_prefs/{arquivo}")
+                dados = adb("shell", "run-as", APP.split("/")[0], "cat", f"shared_prefs/{arquivo}").decode(errors="replace")
                 for linha in dados.splitlines():
                     if "mostrar_papel_de_parede" in linha:
                         print(linha.strip(), flush=True)
-        for linha in adb("shell", "dumpsys", "window", "windows").splitlines():
+        for linha in adb("shell", "dumpsys", "window", "windows").decode(errors="replace").splitlines():
             if any(s in linha for s in ("Wallpaper", "wallpaper", "fl=SHOW_WALLPAPER", "mCurrentFocus")):
                 print(linha.strip(), flush=True)
-        for linha in adb("shell", "dumpsys", "wallpaper").splitlines():
+        for linha in adb("shell", "dumpsys", "wallpaper").decode(errors="replace").splitlines():
             if any(s in linha.lower() for s in ("wallpaper component", "wallpaper file", "wallpaper id", "wallpaper target", "mwallpapertarget")):
                 print(linha.strip(), flush=True)
         raise AssertionError("Ativar não deixou o wallpaper visível no AVD")
