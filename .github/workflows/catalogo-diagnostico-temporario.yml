@@ -1,0 +1,68 @@
+name: Diagnóstico isolado de notificações A/B
+
+on:
+  push:
+    branches: [trabalho/desempenho-catalogo]
+    paths: [".github/workflows/catalogo-diagnostico-temporario.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  comparacao:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - versao: base
+            ref: d162bb0433b887cd95f33c81978270029dca4f9c
+          - versao: catalogo
+            ref: 83a3e7a68bc2bcae069205453489d37af2f6e0df
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle --no-daemon :app:assembleDebug
+      - name: Permitir aceleração KVM
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Reproduzir abertura do painel com os mesmos passos
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          system-image-api-level: 35
+          ram-size: 2048M
+          disk-size: 8192M
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: >-
+            mkdir -p capturas;
+            adb shell wm size;
+            adb shell wm density;
+            python3 testes/previa_android.py;
+            resultado=$?;
+            adb shell dumpsys window windows > capturas/janelas-pos-teste.txt;
+            adb logcat -d -t 300 > capturas/logcat-pos-teste.txt;
+            exit "$resultado"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: diagnostico-notificacoes-${{ matrix.versao }}
+          path: capturas/
+          retention-days: 7
