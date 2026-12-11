@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   previa:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Revalida HOME e busca o SDK Android 17 pelo caminho oficial'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Confere favoritos ordenados e busca otimizada'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
