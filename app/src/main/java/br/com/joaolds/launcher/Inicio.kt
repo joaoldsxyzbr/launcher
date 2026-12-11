@@ -3,7 +3,9 @@ package br.com.joaolds.launcher
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.role.RoleManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Color
@@ -15,6 +17,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
+import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -49,6 +53,9 @@ class Inicio : Activity() {
         val letra = Busca.grupo(nome)
     }
     private enum class Tela { INICIO, APPS, BUSCA }
+    private enum class Densidade(val rotulo: String, val alturaDp: Int) {
+        COMPACTA("Compacta", 50), PADRAO("Padrão", 59), ESPACADA("Espaçada", 72),
+    }
     private data class Linha(val app: App? = null, val titulo: String = "", val aviso: Boolean = false)
     private val fundo = Color.rgb(17,20,24)
     private val painel = Color.rgb(31,36,41)
@@ -81,6 +88,7 @@ class Inicio : Activity() {
     private var xInicial = 0f
     private var yInicial = 0f
     private var podeBuscar = false
+    private var densidade = Densidade.PADRAO
     private var tituloHora: TextView? = null
     private var tituloData: TextView? = null
     private var campo: EditText? = null
@@ -108,6 +116,9 @@ class Inicio : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        densidade = Densidade.entries.firstOrNull {
+            it.name == prefs.getString("densidade_lista", null)
+        } ?: Densidade.PADRAO
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         val janela = FrameLayout(this).apply { setBackgroundColor(fundo) }
         raiz = coluna()
@@ -244,8 +255,11 @@ class Inicio : Activity() {
         cabecalho.addView(marca)
         when (nova) {
             Tela.INICIO -> {
-                tituloHora = rotulo("",68f,texto,true).apply { includeFontPadding = false; letterSpacing = -.035f }
-                tituloData = rotulo("",16f,suave,false)
+                tituloHora = atalhoDoInicio(68f, texto, true, ::abrirAlarmes).apply {
+                    includeFontPadding = false
+                    letterSpacing = -.035f
+                }
+                tituloData = atalhoDoInicio(16f, suave, false, ::abrirAgenda)
                 cabecalho.addView(tituloHora, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(12) })
                 cabecalho.addView(tituloData, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(18) })
                 atualizarHora()
@@ -297,9 +311,58 @@ class Inicio : Activity() {
 
     private fun atualizarHora() {
         val agora = Date()
-        tituloHora?.text = SimpleDateFormat("HH:mm",pt).format(agora)
-        tituloData?.text = SimpleDateFormat("EEEE, d 'de' MMMM",pt).format(agora)
-            .replaceFirstChar { it.titlecase(pt) }
+        tituloHora?.apply {
+            val hora = SimpleDateFormat("HH:mm",pt).format(agora)
+            text = hora
+            contentDescription = "$hora. Abrir alarmes"
+        }
+        tituloData?.apply {
+            val data = SimpleDateFormat("EEEE, d 'de' MMMM",pt).format(agora)
+                .replaceFirstChar { it.titlecase(pt) }
+            text = data
+            contentDescription = "$data. Abrir agenda"
+        }
+    }
+
+    private fun atalhoDoInicio(tamanho: Float, cor: Int, forte: Boolean, abrir: () -> Unit) =
+        rotulo("", tamanho, cor, forte).apply {
+            minHeight = dp(48)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            isFocusable = true
+            setOnClickListener { abrir() }
+            val valor = android.util.TypedValue()
+            if (theme.resolveAttribute(android.R.attr.selectableItemBackground, valor, true)) {
+                setBackgroundResource(valor.resourceId)
+            }
+        }
+
+    private fun abrirAlarmes() = tentarAtalho(
+        "Não há um app disponível para mostrar os alarmes.",
+        Intent(AlarmClock.ACTION_SHOW_ALARMS),
+    )
+
+    private fun abrirAgenda() {
+        val hoje = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+        ContentUris.appendId(hoje, System.currentTimeMillis())
+        tentarAtalho(
+            "Não há um app de agenda disponível.",
+            Intent(Intent.ACTION_VIEW, hoje.build()),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
+        )
+    }
+
+    private fun tentarAtalho(mensagem: String, vararg opcoes: Intent) {
+        for (intent in opcoes) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Alguns aparelhos não têm app para esta ação.
+            } catch (_: SecurityException) {
+                // Um app do fabricante pode restringir a atividade.
+            }
+        }
+        Toast.makeText(this, mensagem, Toast.LENGTH_SHORT).show()
     }
 
     private fun ordem(campo: String): List<String> =
@@ -608,7 +671,7 @@ class Inicio : Activity() {
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia")) { _, qual ->
+            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia","Densidade da lista")) { _, qual ->
                 if (qual == 0) trocar(Tela.APPS)
                 else if (qual == 1) trocar(Tela.BUSCA)
                 else if (qual == 2) inverterIndice()
@@ -623,10 +686,27 @@ class Inicio : Activity() {
                     }
                     startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 } else if (qual == 4) mostrarGestos()
+                else if (qual == 6) escolherDensidade()
                 else AlertDialog.Builder(this).setTitle("Prévia 0.1")
                     .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
                     .setPositiveButton("Fechar",null).show()
             }.show()
+    }
+
+    private fun escolherDensidade() {
+        val densidades = Densidade.entries
+        AlertDialog.Builder(this).setTitle("Densidade da lista")
+            .setSingleChoiceItems(densidades.map { it.rotulo }.toTypedArray(), densidade.ordinal) { dialogo, opcao ->
+                val nova = densidades[opcao]
+                if (densidade != nova) {
+                    densidade = nova
+                    prefs.edit().putString("densidade_lista", nova.name).apply()
+                    adaptador.notifyDataSetChanged()
+                }
+                dialogo.dismiss()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun mostrarGestos() {
@@ -663,7 +743,6 @@ class Inicio : Activity() {
             }
             val linha = (convertView as? LinearLayout) ?: faixa().apply {
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(59)
                 setPadding(dp(10),dp(4),dp(10),dp(4))
                 val tema = android.util.TypedValue()
                 this@Inicio.theme.resolveAttribute(android.R.attr.selectableItemBackground,tema,true)
@@ -671,6 +750,7 @@ class Inicio : Activity() {
                 addView(ImageView(this@Inicio),LinearLayout.LayoutParams(dp(36),dp(36)))
                 addView(rotulo("",18f,texto,false),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(16) })
             }
+            linha.minimumHeight = dp(densidade.alturaDp)
             (linha.getChildAt(0) as ImageView).setImageDrawable(
                 app.icone?.constantState?.newDrawable(resources) ?: app.icone ?: getDrawable(R.drawable.marca)
             )
