@@ -93,9 +93,13 @@ def executar():
     tocar(campo)
     adb("shell", "input", "text", "zzzxqsemresultado")
     texto("Nenhum aplicativo encontrado.")
+    adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * len("zzzxqsemresultado")))
+    adb("shell", "input", "text", "chrome")
+    texto("Chrome")
     capturar("03-busca.png")
     voltar()
-    voltar()
+    if any(no.get("content-desc") == "Pesquisar aplicativos" for no in arvore().iter("node")):
+        voltar()
     texto("PARA COMEÇAR")
     print("Arrastar no índice, abrir busca por gesto, filtrar e voltar conferidos.")
 
