@@ -1,0 +1,398 @@
+package br.com.joaolds.launcher
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.role.RoleManager
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
+import android.widget.BaseAdapter
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import android.widget.Toast
+import java.text.Collator
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+class Inicio : Activity() {
+    private data class App(val nome: String, val componente: ComponentName, val icone: Drawable?) {
+        val chave: String get() = componente.flattenToShortString()
+    }
+    private enum class Tela { INICIO, APPS, BUSCA }
+    private data class Linha(val app: App? = null, val titulo: String = "", val aviso: Boolean = false)
+    private val fundo = Color.rgb(17,20,24)
+    private val painel = Color.rgb(31,36,41)
+    private val texto = Color.rgb(244,245,237)
+    private val suave = Color.rgb(174,183,174)
+    private val destaque = Color.rgb(227,239,152)
+    private val pt = Locale.forLanguageTag("pt-BR")
+    private val io = Executors.newSingleThreadExecutor()
+    private val relogio = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
+    private lateinit var raiz: LinearLayout
+    private lateinit var cabecalho: LinearLayout
+    private lateinit var lista: ListView
+    private lateinit var indice: LinearLayout
+    private lateinit var acaoInicio: TextView
+    private lateinit var acaoApps: TextView
+    private lateinit var acaoBusca: TextView
+    private var tituloHora: TextView? = null
+    private var tituloData: TextView? = null
+    private var campo: EditText? = null
+    private var tela = Tela.INICIO
+    private var apps = emptyList<App>()
+    private var carregando = true
+    private var geracao = 0
+    private var linhas = emptyList<Linha>()
+    private val secoes = linkedMapOf<String,Int>()
+    private val adaptador = Linhas()
+    private val pulso = object : Runnable {
+        override fun run() { atualizarHora(); relogio.postDelayed(this, 15000L) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        raiz = coluna().apply { setBackgroundColor(fundo) }
+        raiz.setOnApplyWindowInsetsListener { view, ins ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val barras = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val teclado = ins.getInsets(WindowInsets.Type.ime()).bottom
+                view.setPadding(barras.left, barras.top, barras.right, maxOf(teclado,barras.bottom))
+            } else {
+                @Suppress("DEPRECATION")
+                view.setPadding(ins.systemWindowInsetLeft, 0, ins.systemWindowInsetRight, 0)
+            }
+            ins
+        }
+        cabecalho = coluna().apply { setPadding(dp(24),dp(12),dp(24),dp(5)) }
+        raiz.addView(cabecalho, LinearLayout.LayoutParams(-1,-2))
+        val corpo = faixa()
+        lista = ListView(this).apply {
+            divider = null
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(dp(16),0,dp(8),dp(6))
+            adapter = adaptador
+            setOnItemClickListener { _, _, pos, _ -> linhas.getOrNull(pos)?.app?.let(::abrir) }
+            setOnItemLongClickListener { _, _, pos, _ ->
+                val app = linhas.getOrNull(pos)?.app ?: return@setOnItemLongClickListener false
+                alterarFavorito(app); true
+            }
+        }
+        corpo.addView(lista, LinearLayout.LayoutParams(0,-1,1f))
+        indice = coluna().apply { gravity = Gravity.CENTER }
+        corpo.addView(indice, LinearLayout.LayoutParams(dp(38),-1).apply { marginEnd = dp(5) })
+        raiz.addView(corpo, LinearLayout.LayoutParams(-1,0,1f))
+        val acoes = faixa().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16),dp(6),dp(16),dp(9))
+        }
+        acaoInicio = botao("Início") { trocar(Tela.INICIO) }
+        acaoApps = botao("Apps") { trocar(Tela.APPS) }
+        acaoBusca = botao("Busca") { trocar(Tela.BUSCA) }
+        listOf(acaoInicio,acaoApps,acaoBusca).forEach {
+            acoes.addView(it, LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd = dp(4) })
+        }
+        raiz.addView(acoes)
+        setContentView(raiz)
+        trocar(Tela.INICIO)
+    }
+
+    override fun onResume() { super.onResume(); relogio.post(pulso); carregarApps() }
+    override fun onPause() { relogio.removeCallbacks(pulso); super.onPause() }
+    override fun onDestroy() { geracao++; io.shutdownNow(); super.onDestroy() }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); trocar(Tela.INICIO) }
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() { if (tela != Tela.INICIO) trocar(Tela.INICIO) else super.onBackPressed() }
+
+    @Suppress("DEPRECATION")
+    private fun carregarApps() {
+        val chamada = ++geracao
+        io.execute {
+            val resultado = runCatching {
+                val consulta = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val idioma = Collator.getInstance(pt)
+                packageManager.queryIntentActivities(consulta,0).asSequence()
+                    .filter { it.activityInfo.packageName != packageName }
+                    .map { item ->
+                        val classe = item.activityInfo
+                        App(item.loadLabel(packageManager).toString()
+                            .ifBlank { classe.packageName },
+                            ComponentName(classe.packageName,classe.name),
+                            runCatching { item.loadIcon(packageManager) }.getOrNull())
+                    }
+                    .distinctBy { it.chave }
+                    .sortedWith(compareBy<App> { Busca.grupo(it.nome) == "#" }
+                        .thenComparator { a, b -> idioma.compare(a.nome,b.nome) }.thenBy { it.chave })
+                    .toList()
+            }
+            runOnUiThread {
+                if (chamada != geracao || isDestroyed) return@runOnUiThread
+                carregando = false
+                apps = resultado.getOrElse { emptyList() }
+                atualizarLinhas()
+            }
+        }
+    }
+
+    private fun trocar(nova: Tela) {
+        if (tela == Tela.BUSCA && nova != Tela.BUSCA) {
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(raiz.windowToken,0)
+        }
+        if (nova == Tela.BUSCA && campo != null) {
+            campo?.requestFocus()
+            campo?.let { getSystemService(InputMethodManager::class.java).showSoftInput(it,InputMethodManager.SHOW_IMPLICIT) }
+            return
+        }
+        tela = nova
+        campo = null
+        tituloHora = null
+        tituloData = null
+        cabecalho.removeAllViews()
+        val marca = faixa().apply { gravity = Gravity.CENTER_VERTICAL }
+        marca.addView(rotulo("LAUNCHER",12f,destaque,true).apply { letterSpacing = .21f },
+            LinearLayout.LayoutParams(0,-2,1f))
+        marca.addView(botao("⋯") { opcoes() }.apply { contentDescription = "Configurações" },
+            LinearLayout.LayoutParams(dp(48),dp(48)))
+        cabecalho.addView(marca)
+        when (nova) {
+            Tela.INICIO -> {
+                tituloHora = rotulo("",68f,texto,true).apply { includeFontPadding = false; letterSpacing = -.035f }
+                tituloData = rotulo("",16f,suave)
+                cabecalho.addView(tituloHora, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(12) })
+                cabecalho.addView(tituloData, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(18) })
+                atualizarHora()
+            }
+            Tela.APPS -> cabecalho.addView(rotulo("Todos os apps",31f,texto,true))
+            Tela.BUSCA -> {
+                val busca = EditText(this).apply {
+                    hint = "Pesquisar aplicativos"
+                    contentDescription = "Pesquisar aplicativos"
+                    isSingleLine = true
+                    textSize = 18f
+                    setTextColor(texto)
+                    setHintTextColor(suave)
+                    background = caixa(painel,20)
+                    setPadding(dp(16),0,dp(16),0)
+                    addTextChangedListener(object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                            atualizarLinhas()
+                            lista.setSelection(0)
+                        }
+                        override fun afterTextChanged(s: Editable?) {}
+                    })
+                }
+                campo = busca
+                cabecalho.addView(busca, LinearLayout.LayoutParams(-1,dp(54)))
+                // Mostra sugestões sem abrir o teclado até a pessoa tocar no campo.
+                cabecalho.isFocusableInTouchMode = true
+                cabecalho.requestFocus()
+            }
+        }
+        listOf(acaoInicio to Tela.INICIO, acaoApps to Tela.APPS, acaoBusca to Tela.BUSCA).forEach { (botao, destino) ->
+            val atual = nova == destino
+            botao.isSelected = atual
+            botao.setTextColor(if (atual) fundo else suave)
+            botao.background = caixa(if (atual) destaque else painel,19)
+        }
+        atualizarLinhas()
+        lista.setSelection(0)
+    }
+
+    private fun atualizarHora() {
+        val agora = Date()
+        tituloHora?.text = SimpleDateFormat("HH:mm",pt).format(agora)
+        tituloData?.text = SimpleDateFormat("EEEE, d 'de' MMMM",pt).format(agora)
+            .replaceFirstChar { it.titlecase(pt) }
+    }
+
+    private fun ordem(campo: String): List<String> =
+        prefs.getString(campo,"").orEmpty().split("\n").filter { it.isNotBlank() }
+
+    private fun atualizarLinhas() {
+        val porId = apps.associateBy { it.chave }
+        val favoritos = ordem("favoritos").mapNotNull(porId::get)
+        val consulta = campo?.text?.toString().orEmpty()
+        secoes.clear()
+        linhas = when {
+            carregando -> listOf(Linha(titulo = "Carregando os aplicativos…",aviso = true))
+            tela == Tela.INICIO -> if (favoritos.isNotEmpty()) {
+                listOf(Linha(titulo = "FAVORITOS")) + favoritos.map { Linha(app = it) }
+            } else {
+                listOf(Linha(titulo = "PARA COMEÇAR"),
+                    Linha(titulo = "Segure um aplicativo para fixar nos favoritos.",aviso = true)) +
+                    apps.take(4).map { Linha(app = it) }
+            }
+            tela == Tela.APPS -> buildList {
+                for ((letra, grupo) in apps.groupBy { Busca.grupo(it.nome) }) {
+                    secoes[letra] = size
+                    add(Linha(titulo = letra))
+                    addAll(grupo.map { Linha(app = it) })
+                }
+                if (size == 0) add(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true))
+            }
+            consulta.isBlank() -> {
+                val sugestoes = (ordem("recentes").mapNotNull(porId::get) + favoritos).distinctBy { it.chave }.take(6)
+                if (sugestoes.isEmpty()) listOf(Linha(titulo = "Digite para encontrar um aplicativo.",aviso = true))
+                else listOf(Linha(titulo = "SUGESTÕES")) + sugestoes.map { Linha(app = it) }
+            }
+            else -> apps.filter { Busca.bate(it.nome,consulta) }.map { Linha(app = it) }
+                .ifEmpty { listOf(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true)) }
+        }
+        adaptador.notifyDataSetChanged()
+        atualizarIndice()
+    }
+
+    private fun atualizarIndice() {
+        indice.removeAllViews()
+        indice.visibility = if (tela == Tela.APPS && secoes.isNotEmpty()) View.VISIBLE else View.GONE
+        val letras = secoes.keys.toList()
+        for (letra in letras) indice.addView(rotulo(letra,12f,destaque,true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Ir para $letra"
+            setOnClickListener { secoes[letra]?.let(lista::setSelection) }
+        }, LinearLayout.LayoutParams(-1,0,1f))
+        indice.setOnTouchListener { view, evento ->
+            if (letras.isEmpty() || view.height == 0) return@setOnTouchListener false
+            if (evento.actionMasked !in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)) {
+                return@setOnTouchListener false
+            }
+            val letra = letras[(evento.y / view.height * letras.size).toInt().coerceIn(letras.indices)]
+            secoes[letra]?.let(lista::setSelection)
+            if (evento.actionMasked == MotionEvent.ACTION_UP) view.performClick()
+            true
+        }
+        // Eventos nas letras também deslizam sem impedir os alvos acessíveis.
+        indice.setOnClickListener {}
+        for (i in letras.indices) indice.getChildAt(i).setOnTouchListener { view, evento ->
+            if (evento.actionMasked == MotionEvent.ACTION_MOVE && indice.height > 0) {
+                val pos = (view.top + evento.y) / indice.height * letras.size
+                secoes[letras[pos.toInt().coerceIn(letras.indices)]]?.let(lista::setSelection)
+                true
+            } else false
+        }
+    }
+
+    private fun alterarFavorito(app: App) {
+        val atual = ordem("favoritos")
+        val marcado = app.chave in atual
+        val r = if (marcado) "Remover dos favoritos" else "Fixar nos favoritos"
+        AlertDialog.Builder(this).setTitle(app.nome).setItems(arrayOf(r)) { _, _ ->
+            val novos = if (marcado) atual.filterNot { it == app.chave } else atual + app.chave
+            prefs.edit().putString("favoritos",novos.joinToString("\n")).apply()
+            atualizarLinhas()
+        }.show()
+    }
+
+    private fun abrir(app: App) {
+        val intent = Intent.makeMainActivity(app.componente)
+        try {
+            startActivity(intent)
+            val novos = (listOf(app.chave) + ordem("recentes").filterNot { it == app.chave }).take(12)
+            prefs.edit().putString("recentes",novos.joinToString("\n")).apply()
+        } catch (_: android.content.ActivityNotFoundException) {
+            avisoApp()
+        } catch (_: SecurityException) { avisoApp() }
+    }
+
+    private fun avisoApp() {
+        Toast.makeText(this,"Não foi possível abrir o aplicativo.",Toast.LENGTH_SHORT).show()
+        carregarApps()
+    }
+
+    private fun opcoes() {
+        AlertDialog.Builder(this).setTitle("Configurações")
+            .setItems(arrayOf("Escolher tela inicial padrão","Sobre esta prévia")) { _, qual ->
+                if (qual == 0) {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        val papeis = getSystemService(RoleManager::class.java)
+                        if (papeis.isRoleAvailable(RoleManager.ROLE_HOME) && !papeis.isRoleHeld(RoleManager.ROLE_HOME)) {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(papeis.createRequestRoleIntent(RoleManager.ROLE_HOME),1)
+                            return@setItems
+                        }
+                    }
+                    startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                } else AlertDialog.Builder(this).setTitle("Prévia 0.1")
+                    .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
+                    .setPositiveButton("Fechar",null).show()
+            }.show()
+    }
+
+    private inner class Linhas : BaseAdapter() {
+        override fun getCount() = linhas.size
+        override fun getItem(position: Int) = linhas[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun areAllItemsEnabled() = false
+        override fun isEnabled(position: Int) = getItem(position).app != null
+        override fun getViewTypeCount() = 2
+        override fun getItemViewType(position: Int) = if (isEnabled(position)) 1 else 0
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val item = getItem(position)
+            val app = item.app
+            if (app == null) return ((convertView as? TextView) ?: rotulo("",13f,destaque,true)).apply {
+                text = item.titulo
+                textSize = if (item.aviso) 15f else 13f
+                setTextColor(if (item.aviso) suave else destaque)
+                letterSpacing = if (item.aviso) 0f else .09f
+                setPadding(dp(12),dp(12),dp(12),dp(8))
+            }
+            val linha = (convertView as? LinearLayout) ?: faixa().apply {
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(59)
+                setPadding(dp(10),dp(4),dp(10),dp(4))
+                val tema = android.util.TypedValue()
+                this@Inicio.theme.resolveAttribute(android.R.attr.selectableItemBackground,tema,true)
+                if (tema.resourceId != 0) setBackgroundResource(tema.resourceId)
+                addView(ImageView(this@Inicio),LinearLayout.LayoutParams(dp(36),dp(36)))
+                addView(rotulo("",18f,texto,false),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(16) })
+            }
+            (linha.getChildAt(0) as ImageView).setImageDrawable(
+                app.icone?.constantState?.newDrawable(resources) ?: app.icone ?: getDrawable(R.drawable.marca)
+            )
+            (linha.getChildAt(1) as TextView).apply {
+                text = app.nome
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            return linha
+        }
+    }
+
+    private fun coluna() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun faixa() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    private fun rotulo(valor: String,tamanho: Float,cor: Int,forte: Boolean) = TextView(this).apply {
+        text = valor; textSize = tamanho; setTextColor(cor)
+        if (forte) typeface = Typeface.create("sans-serif-medium",Typeface.NORMAL)
+    }
+    private fun botao(valor: String,acao: () -> Unit) = rotulo(valor,15f,texto,true).apply {
+        gravity = Gravity.CENTER; isFocusable = true; setOnClickListener { acao() }
+    }
+    private fun caixa(cor: Int,raio: Int) = GradientDrawable().apply {
+        cornerRadius = dp(raio).toFloat(); setColor(cor)
+    }
+    private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
+}
