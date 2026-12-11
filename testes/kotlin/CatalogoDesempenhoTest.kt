@@ -4,7 +4,7 @@ package br.com.joaolds.launcher
 private fun verificarSnapshot() {
     val tipo = runCatching { Class.forName("br.com.joaolds.launcher.CatalogoSnapshot") }.getOrNull()
     check(tipo != null) { "Falta o snapshot pré-calculado de catálogo" }
-    val ordenados = ('A'..'Z').flatMap { letra -> (1..24).map { $letra-$it" } }
+    val ordenados = ('A'..'Z').flatMap { letra -> (1..24).map { "$letra-$it" } }
     val chave: (String) -> String = { it }
     val secao: (String) -> String = { it.first().toString() }
     val linha: (String) -> String = { "item:$it" }
