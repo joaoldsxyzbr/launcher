@@ -59,6 +59,8 @@ class Inicio : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private val relogio = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
+    private val iconesPersonalizados by lazy { IconesPersonalizados(this) }
+    private var componenteParaIcone: String? = null
     private lateinit var raiz: LinearLayout
     private lateinit var cabecalho: LinearLayout
     private lateinit var lista: ListView
@@ -107,6 +109,7 @@ class Inicio : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        componenteParaIcone = savedInstanceState?.getString("componente_para_icone")
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         val janela = FrameLayout(this).apply { setBackgroundColor(fundo) }
         raiz = coluna()
@@ -186,18 +189,21 @@ class Inicio : Activity() {
     @Suppress("DEPRECATION")
     private fun carregarApps() {
         val chamada = ++geracao
+        val pacoteEscolhido = prefs.getString("pacote_icones", null)
         io.execute {
             val resultado = runCatching {
+                val pacoteDeIcones = iconesPersonalizados.carregarPacote(pacoteEscolhido)
                 val consulta = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 val idioma = Collator.getInstance(pt)
                 packageManager.queryIntentActivities(consulta,0).asSequence()
                     .filter { it.activityInfo.packageName != packageName }
                     .map { item ->
                         val classe = item.activityInfo
-                        App(item.loadLabel(packageManager).toString()
-                            .ifBlank { classe.packageName },
-                            ComponentName(classe.packageName,classe.name),
-                            runCatching { item.loadIcon(packageManager) }.getOrNull())
+                        val componente = ComponentName(classe.packageName, classe.name)
+                        App(item.loadLabel(packageManager).toString().ifBlank { classe.packageName },
+                            componente, iconesPersonalizados.resolver(componente, pacoteDeIcones) {
+                                runCatching { item.loadIcon(packageManager) }.getOrNull()
+                            })
                     }
                     .distinctBy { it.chave }
                     .sortedWith(compareBy<App> { it.letra == "#" }
@@ -561,7 +567,91 @@ class Inicio : Activity() {
             val novos = acoes.values.elementAt(opcao).invoke()
             prefs.edit().putString("favoritos",novos.joinToString("\n")).apply()
             atualizarLinhas()
-        }.show()
+        }.setNeutralButton("Ícone") { _, _ -> personalizarIcone(app) }.show()
+    }
+
+    private fun personalizarIcone(app: App) {
+        AlertDialog.Builder(this).setTitle("Ícone: ${app.nome}")
+            .setItems(arrayOf("Escolher imagem local", "Remover ícone personalizado")) { _, acao ->
+                if (acao == 0) {
+                    componenteParaIcone = app.chave
+                    try {
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            type = "image/*"
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }, 0x6a31)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        componenteParaIcone = null
+                        avisoIcone("O seletor de imagens não está disponível.")
+                    }
+                } else {
+                    io.execute {
+                        val removeu = iconesPersonalizados.restaurar(app.chave)
+                        runOnUiThread {
+                            if (isDestroyed || isFinishing) return@runOnUiThread
+                            if (removeu) carregarApps() else avisoIcone("Não consegui remover o ícone.")
+                        }
+                    }
+                }
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("componente_para_icone", componenteParaIcone)
+        super.onSaveInstanceState(outState)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 0x6a31) return
+        val chave = componenteParaIcone ?: return
+        componenteParaIcone = null
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        io.execute {
+            val salvou = iconesPersonalizados.salvar(chave, uri)
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (salvou) carregarApps()
+                else avisoIcone("Escolha um PNG, JPEG ou WebP local de até 2 MB e 4096 pixels por lado.")
+            }
+        }
+    }
+
+    private fun escolherPacoteDeIcones() {
+        io.execute {
+            val pacotes = runCatching { iconesPersonalizados.listarPacotes() }.getOrDefault(emptyList())
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val nomes = listOf("Usar ícones do Android") + pacotes.map { it.nome }
+                AlertDialog.Builder(this).setTitle("Pacote de ícones")
+                    .setItems(nomes.toTypedArray()) { _, opcao ->
+                        val id = pacotes.getOrNull(opcao - 1)?.id
+                        if (id == null) {
+                            prefs.edit().remove("pacote_icones").apply()
+                            carregarApps()
+                        } else io.execute {
+                            val compativel = iconesPersonalizados.carregarPacote(id) != null
+                            runOnUiThread {
+                                if (!isDestroyed && !isFinishing) {
+                                    if (compativel) {
+                                        prefs.edit().putString("pacote_icones", id).apply()
+                                        carregarApps()
+                                    } else avisoIcone("Esse pacote não tem um mapa de ícones compatível.")
+                                }
+                            }
+                        }
+                    }.setNegativeButton("Cancelar", null).show()
+            }
+        }
+    }
+
+    private fun avisoIcone(texto: String) {
+        Toast.makeText(this, texto, Toast.LENGTH_LONG).show()
     }
 
     private fun abrir(app: App) {
@@ -583,7 +673,7 @@ class Inicio : Activity() {
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia")) { _, qual ->
+            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Pacote de ícones","Sobre esta prévia")) { _, qual ->
                 if (qual == 0) trocar(Tela.APPS)
                 else if (qual == 1) trocar(Tela.BUSCA)
                 else if (qual == 2) inverterIndice()
@@ -598,6 +688,7 @@ class Inicio : Activity() {
                     }
                     startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 } else if (qual == 4) mostrarGestos()
+                else if (qual == 5) escolherPacoteDeIcones()
                 else AlertDialog.Builder(this).setTitle("Prévia 0.1")
                     .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
                     .setPositiveButton("Fechar",null).show()
