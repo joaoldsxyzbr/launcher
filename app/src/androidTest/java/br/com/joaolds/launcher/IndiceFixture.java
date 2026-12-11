@@ -66,8 +66,10 @@ final class IndiceFixture {
         ListView lista = campo(inicio, "lista", ListView.class);
         View primeiro = lista.getChildAt(0);
         exigir(primeiro instanceof TextView && letra.contentEquals(((TextView) primeiro).getText()),
-                "Primeiro cabeçalho real não é " + letra + ": "
-                + (primeiro instanceof TextView ? ((TextView) primeiro).getText() : "linha sem cabeçalho"));
+                "Primeiro cabeçalho real não é " + letra
+                + ": modoToque=" + lista.isInTouchMode() + " primeiraPosicao=" + lista.getFirstVisiblePosition()
+                + " primeiraClasse=" + (primeiro == null ? "nula" : primeiro.getClass().getSimpleName())
+                + " primeiroTexto=" + (primeiro instanceof TextView ? ((TextView) primeiro).getText() : "linha sem cabeçalho"));
         exigir(lista.getAdapter().isEnabled(lista.getFirstVisiblePosition() + 1),
                 "Linha após o cabeçalho não interativa");
     }
@@ -90,7 +92,7 @@ final class IndiceFixture {
                 + " letras=" + campo(inicio, "letrasIndice", Object.class)
                 + " atividade=" + campo(inicio, "tela", Object.class)
                 + " carregando=" + campo(inicio, "carregando", Object.class)
-                + " adapter=" + lista.getCount() + " sintVisiveisAoApp=" + sint;
+                + " modoToque=" + lista.isInTouchMode() + " adapter=" + lista.getCount() + " sintVisiveisAoApp=" + sint;
     }
 
     private static void aguardar(Instrumentation instrumento, Inicio inicio,
@@ -108,7 +110,7 @@ final class IndiceFixture {
         throw new AssertionError("Condição não apareceu no AVD (" + etapa + "): " + detalhes.get());
     }
 
-    static void verificar(WallpaperFixture instrumento) {
+    static void verificar(WallpaperFixture instrumento, boolean modoToque) {
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName("br.com.joaolds.launcher", "br.com.joaolds.launcher.Inicio")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -123,9 +125,12 @@ final class IndiceFixture {
         exigir(inicio != null, "Activity Inicio não retomou a execução em 12 s");
         try {
             for (String caso : new String[] {"toque", "rapido", "dois_dedos", "cancelado"}) {
-                aguardar(instrumento, inicio, caso + " / pré-gesto", () -> {
+                // dispatchTouchEvent local não atualiza o modo global do WindowManager.
+                instrumento.setInTouchMode(modoToque);
+                aguardar(instrumento, inicio, caso + " / pré-gesto modoToque=" + modoToque, () -> {
                     LinearLayout indice = campo(inicio, "indice", LinearLayout.class);
                     return inicio.hasWindowFocus() && indice.getHeight() > 0
+                            && campo(inicio, "lista", ListView.class).isInTouchMode() == modoToque
                             && ((java.util.List<?>) campo(inicio, "letrasIndice", java.util.List.class)).containsAll(java.util.Arrays.asList("D", "F"));
                 });
                 emUI(instrumento, () -> {

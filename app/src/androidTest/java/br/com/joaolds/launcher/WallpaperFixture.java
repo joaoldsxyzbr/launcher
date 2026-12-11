@@ -13,6 +13,7 @@ import android.os.Bundle;
 public final class WallpaperFixture extends Instrumentation {
     private volatile boolean testarIndice;
     private volatile Inicio inicioEmTeste;
+    private boolean modoToque = true;
 
     Inicio inicioEmTeste() {
         return inicioEmTeste;
@@ -30,6 +31,7 @@ public final class WallpaperFixture extends Instrumentation {
     public void onCreate(Bundle args) {
         super.onCreate(args);
         testarIndice = args != null && "indice".equals(args.getString("fixture"));
+        modoToque = args == null || !"false".equals(args.getString("modo_toque"));
         start();
     }
 
@@ -38,7 +40,7 @@ public final class WallpaperFixture extends Instrumentation {
         final Bundle status = new Bundle();
         if (testarIndice) {
             try {
-                IndiceFixture.verificar(this);
+                IndiceFixture.verificar(this, modoToque);
                 status.putString("fixture", "INDICE_FIXTURE_OK");
                 finish(Activity.RESULT_OK, status);
             } catch (AssertionError | RuntimeException erro) {
