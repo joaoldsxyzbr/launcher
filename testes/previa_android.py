@@ -16,9 +16,17 @@ def adb(*args):
 
 
 def arvore():
-    adb("shell", "uiautomator", "dump", DUMP)
-    xml = adb("shell", "cat", DUMP)
-    return ET.fromstring(xml)
+    for tentativa in range(3):
+        try:
+            # Se a janela acabou de abrir, o UiAutomator pode devolver raiz vazia.
+            # Não reutilize o XML de uma janela anterior.
+            adb("shell", "rm", "-f", DUMP)
+            adb("shell", "uiautomator", "dump", DUMP)
+            return ET.fromstring(adb("shell", "cat", DUMP))
+        except (subprocess.CalledProcessError, ET.ParseError, subprocess.TimeoutExpired):
+            if tentativa == 2:
+                raise
+            time.sleep(.8)
 
 
 def encontrar(testar, etapa, segundos=30):
