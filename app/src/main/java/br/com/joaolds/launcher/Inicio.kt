@@ -61,6 +61,10 @@ class Inicio : Activity() {
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
     private lateinit var raiz: LinearLayout
     private lateinit var cabecalho: LinearLayout
+    private lateinit var espacoWidget: FrameLayout
+    private val posWidget = IntArray(2)
+    private val widget by lazy { WidgetOpcional(this, ::atualizarWidget) }
+    private var inicioVisivel = false
     private lateinit var lista: ListView
     private lateinit var faixaBusca: View
     private val posFaixaBusca = IntArray(2)
@@ -125,6 +129,9 @@ class Inicio : Activity() {
         }
         cabecalho = coluna().apply { setPadding(dp(24),dp(12),dp(24),dp(5)) }
         raiz.addView(cabecalho, LinearLayout.LayoutParams(-1,-2))
+        espacoWidget = FrameLayout(this).apply { visibility = View.GONE }
+        raiz.addView(espacoWidget, LinearLayout.LayoutParams(-1,-2))
+        widget.restaurar(savedInstanceState)
         val corpo = faixa()
         lista = ListView(this).apply {
             divider = null
@@ -157,6 +164,29 @@ class Inicio : Activity() {
         catalogoMonitorado = runCatching {
             getSystemService(LauncherApps::class.java).registerCallback(monitorCatalogo, relogio)
         }.isSuccess
+    }
+
+    override fun onStart() {
+        super.onStart()
+        inicioVisivel = true
+        atualizarWidget()
+    }
+
+    override fun onStop() {
+        inicioVisivel = false
+        widget.visibilidade(false)
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        widget.salvar(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        widget.resultado(requestCode, resultCode, data)
     }
 
     override fun onResume() {
@@ -285,7 +315,32 @@ class Inicio : Activity() {
             }
         }
         atualizarLinhas()
+        atualizarWidget()
         lista.setSelection(0)
+    }
+
+    private fun atualizarWidget() {
+        val mostrarNaHome = tela == Tela.INICIO
+        widget.visibilidade(mostrarNaHome && inicioVisivel)
+        val vista = if (mostrarNaHome) widget.obterVista() else null
+        if (vista == null) {
+            espacoWidget.removeAllViews()
+            espacoWidget.visibility = View.GONE
+        } else {
+            if (vista.parent !== espacoWidget) {
+                espacoWidget.removeAllViews()
+                espacoWidget.addView(vista, FrameLayout.LayoutParams(-1, dp(WidgetOpcional.ALTURA_DP)))
+            }
+            espacoWidget.visibility = View.VISIBLE
+        }
+    }
+
+    private fun dentroDoWidget(evento: MotionEvent): Boolean {
+        if (espacoWidget.visibility != View.VISIBLE) return false
+        espacoWidget.getLocationInWindow(posWidget)
+        return evento.x >= posWidget[0] + espacoWidget.paddingLeft &&
+            evento.x < posWidget[0] + espacoWidget.width - espacoWidget.paddingRight &&
+            evento.y >= posWidget[1] && evento.y < posWidget[1] + espacoWidget.height - espacoWidget.paddingBottom
     }
 
     private fun atualizarHora() {
@@ -370,6 +425,9 @@ class Inicio : Activity() {
             cabecalho.setPaddingRelative(cabecalhoInicio, cabecalho.paddingTop,
                 cabecalhoFim, cabecalho.paddingBottom)
         }
+        if (espacoWidget.paddingStart != cabecalhoInicio || espacoWidget.paddingEnd != cabecalhoFim) {
+            espacoWidget.setPaddingRelative(cabecalhoInicio, 0, cabecalhoFim, dp(12))
+        }
         val inicio = dp(if (mostrar && indiceEsquerdo) 54 else 16)
         val fim = dp(if (mostrar && !indiceEsquerdo) 54 else 16)
         if (lista.paddingStart != inicio || lista.paddingEnd != fim) {
@@ -447,7 +505,7 @@ class Inicio : Activity() {
         if (evento.actionMasked == MotionEvent.ACTION_DOWN) {
             xInicial = evento.x
             yInicial = evento.y
-            podeBuscar = tela == Tela.INICIO && !lista.canScrollVertically(1)
+            podeBuscar = tela == Tela.INICIO && !lista.canScrollVertically(1) && !dentroDoWidget(evento)
             ultimaLetra = null
             indice.getLocationInWindow(posIndice)
             indiceCancelado = false
@@ -583,7 +641,7 @@ class Inicio : Activity() {
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia")) { _, qual ->
+            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia","Widget do Início")) { _, qual ->
                 if (qual == 0) trocar(Tela.APPS)
                 else if (qual == 1) trocar(Tela.BUSCA)
                 else if (qual == 2) inverterIndice()
@@ -598,6 +656,9 @@ class Inicio : Activity() {
                     }
                     startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 } else if (qual == 4) mostrarGestos()
+                else if (qual == 6) widget.gerenciar(
+                    raiz.width - espacoWidget.paddingLeft - espacoWidget.paddingRight
+                )
                 else AlertDialog.Builder(this).setTitle("Prévia 0.1")
                     .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
                     .setPositiveButton("Fechar",null).show()
