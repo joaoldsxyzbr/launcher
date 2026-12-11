@@ -108,11 +108,19 @@ final class IndiceFixture {
         throw new AssertionError("Condição não apareceu no AVD (" + etapa + "): " + detalhes.get());
     }
 
-    static void verificar(Instrumentation instrumento) {
+    static void verificar(WallpaperFixture instrumento) {
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName("br.com.joaolds.launcher", "br.com.joaolds.launcher.Inicio")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        Inicio inicio = (Inicio) instrumento.startActivitySync(intent);
+        // singleTask pode já existir como HOME. startActivitySync espera uma
+        // Activity nova e pode bloquear se o sistema só entregar onNewIntent.
+        instrumento.getTargetContext().startActivity(intent);
+        long prazoInicio = SystemClock.uptimeMillis() + 12000;
+        while (instrumento.inicioEmTeste() == null && SystemClock.uptimeMillis() < prazoInicio) {
+            SystemClock.sleep(40);
+        }
+        Inicio inicio = instrumento.inicioEmTeste();
+        exigir(inicio != null, "Activity Inicio não retomou a execução em 12 s");
         try {
             for (String caso : new String[] {"toque", "rapido", "dois_dedos", "cancelado"}) {
                 aguardar(instrumento, inicio, caso + " / pré-gesto", () -> {

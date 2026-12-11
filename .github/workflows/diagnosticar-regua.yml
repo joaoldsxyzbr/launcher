@@ -53,7 +53,7 @@ jobs:
             adb -e shell cmd package set-home-activity --user 0 br.com.joaolds.launcher/.Inicio &&
             adb -e shell am force-stop com.google.android.apps.nexuslauncher &&
             adb -e shell cmd package query-activities --brief --components -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | python3 medicao/testes/fixture_catalogo.py --validar 50 &&
-            adb -e shell am instrument -w -e fixture indice br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture > "$RUNNER_TEMP/regressao-indice.txt";
+            timeout 55s adb -e shell am instrument -w -e fixture indice br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture > "$RUNNER_TEMP/regressao-indice.txt";
             retorno=$?;
             cat "$RUNNER_TEMP/regressao-indice.txt";
             if [ "$retorno" != 0 ] || ! grep -q "INDICE_FIXTURE_OK" "$RUNNER_TEMP/regressao-indice.txt"; then
