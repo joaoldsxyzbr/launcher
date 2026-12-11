@@ -11,7 +11,7 @@ def verificar(manifesto, inicio, implementacao, dados):
     raiz = ET.fromstring(manifesto)
     permissoes = {no.get(NS + "name") for no in raiz.findall("uses-permission")}
     assert permissoes.isdisjoint({
-        "android.permission.INTERNET", "android.permission.QUERY_ALL_PACKAGES",
+        "android.permission.QUERY_ALL_PACKAGES",
         "android.permission.MANAGE_EXTERNAL_STORAGE", "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_MEDIA_IMAGES"
     })

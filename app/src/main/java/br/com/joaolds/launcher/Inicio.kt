@@ -78,6 +78,7 @@ class Inicio : Activity() {
         const val EXPORTAR_BACKUP = 20
         const val IMPORTAR_BACKUP = 21
     }
+    private val atualizador = AtualizadorLauncher(this)
     private val ioBackup = Executors.newSingleThreadExecutor()
     private val relogio = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
@@ -314,6 +315,7 @@ class Inicio : Activity() {
         ioIcones.shutdownNow()
         io.shutdownNow()
         ioBackup.shutdownNow()
+        atualizador.fechar()
         super.onDestroy()
     }
 
@@ -1184,10 +1186,11 @@ class Inicio : Activity() {
             "Pesquisar aplicativos" to { trocar(Tela.BUSCA) },
             lado to { inverterIndice() },
             "Escolher tela inicial padrão" to { escolherTelaInicial() },
+            "Atualizações" to { atualizador.abrir() },
             "Como usar os gestos" to { mostrarGestos() },
             "Sobre esta prévia" to {
                 AlertDialog.Builder(this).setTitle("Prévia 0.1")
-                    .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
+                    .setMessage("Apps, favoritos e busca ficam no dispositivo. A consulta de atualização ao GitHub só acontece quando você solicita.")
                     .setPositiveButton("Fechar", null).show()
             },
             "Densidade da lista" to { escolherDensidade() },

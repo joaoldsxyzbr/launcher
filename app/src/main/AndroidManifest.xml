@@ -2,6 +2,9 @@
           xmlns:tools="http://schemas.android.com/tools">
     <!-- Exigido para hosts; o Android continua pedindo autorização de associação. -->
     <uses-permission android:name="android.permission.BIND_APPWIDGET" tools:ignore="ProtectedPermissions"/>
+    <!-- Apenas na consulta manual de atualização; o Android confirma a instalação. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <queries><intent>
         <action android:name="android.appwidget.action.APPWIDGET_BIND"/>
     </intent><intent>
@@ -10,9 +13,15 @@
     </intent>
         <intent><action android:name="org.adw.launcher.THEMES"/></intent>
         <intent><action android:name="com.novalauncher.THEME"/></intent>
+        <intent>
+            <action android:name="android.intent.action.INSTALL_PACKAGE"/>
+            <data android:scheme="content" android:mimeType="application/vnd.android.package-archive"/>
+        </intent>
     </queries>
     <application android:label="Launcher" android:theme="@style/TemaLauncher"
-                 android:icon="@drawable/marca" android:allowBackup="false">
+                 android:icon="@drawable/marca" android:allowBackup="false" android:usesCleartextTraffic="false">
+        <provider android:name=".ApkAtualizacaoProvider" android:authorities="${applicationId}.atualizacao"
+                  android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name=".Inicio" android:exported="true" android:launchMode="singleTask"
                   android:windowSoftInputMode="adjustResize">
             <intent-filter>

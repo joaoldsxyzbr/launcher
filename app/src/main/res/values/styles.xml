@@ -7,8 +7,23 @@
         <item name="android:statusBarColor">@color/launcher_fundo</item>
         <item name="android:navigationBarColor">@color/launcher_fundo</item>
         <item name="android:colorAccent">@color/launcher_destaque</item>
+        <item name="android:alertDialogTheme">@style/DialogoLauncher</item>
+        <item name="android:colorControlActivated">@color/launcher_destaque</item>
+        <item name="android:textColorPrimary">@color/launcher_texto</item>
+        <item name="android:textColorSecondary">@color/launcher_texto_suave</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <!-- Somente modais próprios. O instalador e seletores continuam nativos do sistema. -->
+    <style name="DialogoLauncher" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/painel_dialogo</item>
+        <item name="android:colorBackground">@color/launcher_painel</item>
+        <item name="android:colorAccent">@color/launcher_destaque</item>
+        <item name="android:colorControlActivated">@color/launcher_destaque</item>
+        <item name="android:colorControlNormal">@color/launcher_texto_suave</item>
+        <item name="android:textColorPrimary">@color/launcher_texto</item>
+        <item name="android:textColorSecondary">@color/launcher_texto_suave</item>
+        <item name="android:fontFamily">sans</item>
     </style>
 </resources>

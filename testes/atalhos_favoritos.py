@@ -6,7 +6,7 @@ não depende do teste nem recebe permissões adicionais.
 import re
 import time
 
-from previa_android import adb, arvore, centro, deslizar, texto, tocar, voltar
+from previa_android import adb, arvore, capturar, centro, deslizar, encontrar, texto, tocar, voltar
 
 
 def executar():
@@ -24,6 +24,8 @@ def executar():
     texto("FAVORITOS")
     deslizar(x, y, x, y, duracao=850)
     texto("Remover dos favoritos")
+    encontrar(lambda n: n.get("text", "").casefold() == "ícone", "botão Ícone")
+    capturar("07-menu-contexto.png")
     tocar(texto("Ações rápidas"))
     texto("Ações rápidas: Chrome")
     voltar()

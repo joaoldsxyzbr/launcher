@@ -3,7 +3,7 @@ name: Prévia do launcher Android
 on:
   workflow_dispatch:
   push:
-    branches: [experiencia/organizacao, experiencia/desempenho]
+    branches: [experiencia/organizacao, experiencia/desempenho, experiencia/previa-unificada]
     paths: ["app/**", "testes/**", ".github/workflows/previa-android.yml"]
 
 permissions:
@@ -40,6 +40,12 @@ jobs:
           java -jar "$RUNNER_TEMP/backup-teste.jar"
           python3 testes/icones_contrato.py
           python3 testes/widget_contrato.py
+      - name: Testar política de atualização
+        run: |
+          base=app/src/main/java/br/com/joaolds/launcher
+          kotlinc "$base/PoliticaAtualizacao.kt" testes/AtualizacaoTeste.kt -include-runtime -d "$RUNNER_TEMP/atualizacao-teste.jar"
+          java -jar "$RUNNER_TEMP/atualizacao-teste.jar"
+          python3 testes/atualizacao_contrato.py
       - name: Testar o roteiro de medição
         run: python3 -m unittest discover -s testes -p 'test_*.py'
       - name: Verificar manifesto sem acesso sensível
@@ -59,6 +65,8 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           "$build_tools/apksigner" verify --print-certs "$apk"
           "$build_tools/aapt" dump badging "$apk" | sed -n '1p'
+          cp "$apk" Launcher-previa-unificada.apk
+          sha256sum Launcher-previa-unificada.apk | tee Launcher-previa-unificada.sha256
       - name: Preparar leitura PNG para os testes
         run: |
           python3 -m venv "$RUNNER_TEMP/launcher-png"
@@ -86,7 +94,7 @@ jobs:
             resultado=0;
             "$RUNNER_TEMP/launcher-png/bin/python" testes/papel_de_parede_android.py || resultado=1;
             adb shell pm clear br.com.joaolds.launcher || resultado=1;
-            python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/atalhos_inicio.py && python3 testes/densidade_lista.py && python3 testes/alfabeto_regressao.py && python3 testes/organizar_favoritos.py && python3 testes/organizar_catalogo.py && python3 testes/grupos_favoritos.py && python3 testes/animacoes_ativas.py && python3 testes/busca_favoritos_rolaveis.py || resultado=1;
+            python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/atualizacao_android.py && python3 testes/atalhos_inicio.py && python3 testes/densidade_lista.py && python3 testes/alfabeto_regressao.py && python3 testes/organizar_favoritos.py && python3 testes/organizar_catalogo.py && python3 testes/grupos_favoritos.py && python3 testes/animacoes_ativas.py && python3 testes/busca_favoritos_rolaveis.py || resultado=1;
             python3 testes/catalogo_invalidacao_android.py || resultado=1;
             bash testes/gerar-fixture-catalogo.sh 50 "$RUNNER_TEMP/catalogo-50.apk" &&
             adb -e install --no-streaming -t -r "$RUNNER_TEMP/catalogo-50.apk" &&
@@ -101,7 +109,8 @@ jobs:
         with:
           name: launcher-previa-android-15
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
+            Launcher-previa-unificada.apk
+            Launcher-previa-unificada.sha256
             capturas/*.png
           if-no-files-found: error
           retention-days: 7
