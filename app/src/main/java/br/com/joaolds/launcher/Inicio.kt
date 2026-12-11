@@ -60,11 +60,12 @@ class Inicio : Activity() {
     private lateinit var cabecalho: LinearLayout
     private lateinit var lista: ListView
     private lateinit var indice: LinearLayout
+    private lateinit var letraAmpliada: TextView
     private var indiceEsquerdo = false
     private val posIndice = IntArray(2)
     private var segueIndice = false
-    private var alturaIndiceNoInicio = 1
-    private var letrasNoInicio = emptyList<String>()
+    private var celulasNoInicio = emptyList<Pair<Int,String>>()
+    private var indiceCancelado = false
     private var instanteUltimoToque = 0L
     private var ultimaLetra: String? = null
     private var letrasIndice = emptyList<String>()
@@ -132,6 +133,13 @@ class Inicio : Activity() {
         indice = coluna().apply { gravity = Gravity.CENTER }
         indiceEsquerdo = prefs.getBoolean("indice_esquerdo", false)
         janela.addView(indice, posicaoIndice())
+        letraAmpliada = rotulo("",24f,fundo,true).apply {
+            gravity = Gravity.CENTER
+            background = caixa(destaque, 16)
+            visibility = View.INVISIBLE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        janela.addView(letraAmpliada, posicaoLetraAmpliada())
         raiz.addView(corpo, LinearLayout.LayoutParams(-1,0,1f))
         setContentView(janela)
         trocar(Tela.INICIO)
@@ -318,10 +326,18 @@ class Inicio : Activity() {
         marginEnd = dp(4)
     }
 
+    private fun posicaoLetraAmpliada() = FrameLayout.LayoutParams(
+        dp(52), dp(48), Gravity.TOP or (if (indiceEsquerdo) Gravity.START else Gravity.END)
+    ).apply {
+        marginStart = dp(60)
+        marginEnd = dp(60)
+    }
+
     private fun inverterIndice() {
         indiceEsquerdo = !indiceEsquerdo
         prefs.edit().putBoolean("indice_esquerdo", indiceEsquerdo).apply()
         indice.layoutParams = posicaoIndice()
+        letraAmpliada.layoutParams = posicaoLetraAmpliada()
         atualizarIndice()
     }
 
@@ -334,12 +350,13 @@ class Inicio : Activity() {
             lista.setPaddingRelative(inicio, 0, fim, dp(6))
         }
         val letras = apps.map { it.letra }.distinct()
-        if (letras == letrasIndice) return
+        if (segueIndice || letras == letrasIndice) return
         letrasIndice = letras
         indice.removeAllViews()
         for (letra in letras) indice.addView(rotulo(letra,12f,destaque,true).apply {
             gravity = Gravity.CENTER
             contentDescription = "Ir para $letra"
+            isFocusable = true
             setOnClickListener { irParaLetra(letra) }
         }, LinearLayout.LayoutParams(-1,0,1f))
     }
@@ -348,13 +365,33 @@ class Inicio : Activity() {
         val anterior = letrasIndice.indexOfFirst { it == ultimaLetra }
         (indice.getChildAt(anterior) as? TextView)?.apply {
             setTextColor(destaque)
+            isSelected = false
             background = null
         }
         val ativa = letrasIndice.indexOfFirst { it == letra }
         (indice.getChildAt(ativa) as? TextView)?.apply {
             setTextColor(fundo)
+            isSelected = true
             background = caixa(destaque, 12)
         }
+    }
+
+    private fun mostrarLetraAmpliada(letra: String, y: Float) {
+        val margem = dp(8)
+        val pai = indice.parent as View
+        val maximo = (pai.height - pai.paddingBottom - letraAmpliada.height - margem)
+            .coerceAtLeast(pai.paddingTop + margem)
+        val topo = (indice.top + y - letraAmpliada.height / 2f)
+            .coerceIn((pai.paddingTop + margem).toFloat(), maximo.toFloat())
+        letraAmpliada.text = letra
+        letraAmpliada.translationY = topo - letraAmpliada.top
+        letraAmpliada.visibility = View.VISIBLE
+    }
+
+    private fun limparSelecaoIndice() {
+        destacarLetra(null)
+        ultimaLetra = null
+        letraAmpliada.visibility = View.INVISIBLE
     }
 
     private fun irParaLetra(letra: String) {
@@ -369,35 +406,44 @@ class Inicio : Activity() {
             podeBuscar = tela == Tela.INICIO && !lista.canScrollVertically(1)
             ultimaLetra = null
             indice.getLocationInWindow(posIndice)
-            letrasNoInicio = letrasIndice
-            alturaIndiceNoInicio = indice.height.coerceAtLeast(1)
+            indiceCancelado = false
             segueIndice = indice.visibility == View.VISIBLE && indice.height > 0 &&
                 letrasIndice.isNotEmpty() &&
                 evento.x >= posIndice[0] && evento.x < posIndice[0] + indice.width &&
                 evento.y >= posIndice[1] && evento.y < posIndice[1] + indice.height
+            celulasNoInicio = if (segueIndice) letrasIndice.mapIndexedNotNull { i, letra ->
+                indice.getChildAt(i)?.takeIf { it.height > 0 }?.let { it.bottom to letra }
+            } else emptyList()
+            segueIndice = celulasNoInicio.isNotEmpty()
         }
         if (segueIndice) {
-            when (evento.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                    val i = ((evento.y - posIndice[1]) * letrasNoInicio.size / alturaIndiceNoInicio)
-                        .toInt().coerceIn(letrasNoInicio.indices)
-                    val letra = letrasNoInicio[i]
-                    if (letra != ultimaLetra) {
-                        destacarLetra(letra)
-                        ultimaLetra = letra
-                        irParaLetra(letra)
-                        val agora = android.os.SystemClock.uptimeMillis()
-                        if (agora - instanteUltimoToque >= 45) {
-                            indice.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            instanteUltimoToque = agora
-                        }
+            val acao = evento.actionMasked
+            if (acao == MotionEvent.ACTION_POINTER_DOWN) {
+                indiceCancelado = true
+                limparSelecaoIndice()
+            }
+            if (!indiceCancelado && (acao == MotionEvent.ACTION_DOWN ||
+                    acao == MotionEvent.ACTION_MOVE || acao == MotionEvent.ACTION_UP)) {
+                val y = evento.y - posIndice[1]
+                val letra = (celulasNoInicio.firstOrNull { y < it.first }
+                    ?: celulasNoInicio.last()).second
+                if (letra != ultimaLetra) {
+                    irParaLetra(letra)
+                    destacarLetra(letra)
+                    ultimaLetra = letra
+                    val agora = android.os.SystemClock.uptimeMillis()
+                    if (agora - instanteUltimoToque >= 45) {
+                        indice.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        instanteUltimoToque = agora
                     }
                 }
+                if (acao != MotionEvent.ACTION_UP) mostrarLetraAmpliada(letra, y)
             }
-            if (evento.actionMasked == MotionEvent.ACTION_UP || evento.actionMasked == MotionEvent.ACTION_CANCEL ||
-                evento.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
-                destacarLetra(null)
+            if (acao == MotionEvent.ACTION_UP || acao == MotionEvent.ACTION_CANCEL) {
+                limparSelecaoIndice()
                 segueIndice = false
+                celulasNoInicio = emptyList()
+                atualizarIndice()
             }
             return true
         }
