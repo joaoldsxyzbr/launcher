@@ -10,6 +10,14 @@ private fun verificarSnapshot() {
     check(snapshot.linhas.size == 650 && snapshot.linhas[75] == "secao:D")
     check(snapshot.secoes["F"] == 125 && snapshot.posicoes["F-2"] == 127)
     check(snapshot.letras == ('A'..'Z').map(Char::toString))
+    // O Collator pode colocar um label com NBSP inicial antes de A, mesmo que a busca o normalize para Z.
+    val misturados = listOf("Zebra", "Alpha", "Zoo", "#fora")
+    val grupos = CatalogoSnapshot(misturados, { it }, { it.first().toString() }, { it }, { it })
+    check(grupos.apps == misturados)
+    check(grupos.linhas == listOf("Z", "Zebra", "Zoo", "A", "Alpha", "#", "#fora")) {
+        "As Activities de uma letra não podem aparecer sob outro cabeçalho"
+    }
+    check(grupos.secoes["A"] == 3 && grupos.posicoes["Zoo"] == 2)
 }
 
 private fun verificarDeltaIcone() {
