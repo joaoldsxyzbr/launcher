@@ -110,6 +110,48 @@ final class IndiceFixture {
         throw new AssertionError("Condição não apareceu no AVD (" + etapa + "): " + detalhes.get());
     }
 
+    private static void verificarSelecaoTeclado(Instrumentation instrumento, Inicio inicio) {
+        instrumento.setInTouchMode(false);
+        ListView lista = campo(inicio, "lista", ListView.class);
+        aguardar(instrumento, inicio, "modo teclado", () -> inicio.hasWindowFocus() && !lista.isInTouchMode());
+        emUI(instrumento, () -> {
+            LinearLayout indice = campo(inicio, "indice", LinearLayout.class);
+            float[] d = centro(indice, "D");
+            long desde = SystemClock.uptimeMillis();
+            tocar(inicio, desde, MotionEvent.ACTION_DOWN, d);
+            tocar(inicio, desde, MotionEvent.ACTION_UP, d);
+        });
+        aguardar(instrumento, inicio, "índice em modo teclado", () ->
+                campo(inicio, "letraAposLayout", Object.class) == null &&
+                lista.getFirstVisiblePosition() > 0 && !lista.isLayoutRequested());
+        java.util.concurrent.atomic.AtomicInteger alvo = new java.util.concurrent.atomic.AtomicInteger(-1);
+        emUI(instrumento, () -> {
+            exigir(lista.requestFocus(), "A lista não recebeu foco no modo teclado");
+            int posicao = lista.getFirstVisiblePosition() + 3;
+            while (posicao < lista.getCount() && !lista.getAdapter().isEnabled(posicao)) posicao++;
+            exigir(posicao < lista.getCount(), "Não achou uma linha selecionável após o topo");
+            alvo.set(posicao);
+            lista.setSelectionFromTop(posicao, lista.getHeight() / 3);
+        });
+        aguardar(instrumento, inicio, "seleção de app abaixo do topo", () ->
+                lista.getSelectedItemPosition() == alvo.get() && lista.getSelectedView() != null
+                        && lista.getFirstVisiblePosition() < alvo.get() && !lista.isLayoutRequested());
+        emUI(instrumento, () -> {
+            Object catalogo = campo(inicio, "catalogo", Object.class);
+            try {
+                java.lang.reflect.Method publicar = Inicio.class.getDeclaredMethod("publicarCatalogo", catalogo.getClass());
+                publicar.setAccessible(true);
+                publicar.invoke(inicio, catalogo);
+            } catch (ReflectiveOperationException erro) {
+                throw new AssertionError("Não foi possível publicar o snapshot no teste de seleção", erro);
+            }
+        });
+        aguardar(instrumento, inicio, "seleção preservada no snapshot", () ->
+                lista.getSelectedItemPosition() == alvo.get() && lista.getSelectedView() != null
+                        && lista.getFirstVisiblePosition() < alvo.get() && !lista.isLayoutRequested());
+        instrumento.setInTouchMode(true);
+    }
+
     static void verificar(WallpaperFixture instrumento, boolean modoToque) {
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName("br.com.joaolds.launcher", "br.com.joaolds.launcher.Inicio")
@@ -162,6 +204,7 @@ final class IndiceFixture {
                 emUI(instrumento, () -> verificarLista(inicio, caso.equals("rapido") ? "F" : "D"));
                 emUI(instrumento, inicio::onBackPressed);
             }
+            if (modoToque) verificarSelecaoTeclado(instrumento, inicio);
         } finally {
             emUI(instrumento, inicio::finish);
         }
