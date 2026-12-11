@@ -19,5 +19,19 @@ fun main() {
     check(resultados(" ", "B", "A") == listOf("B", "A"))
     check(Busca.bate("Google Drive", "goo dri"))
     check(Busca.grupo("Álbum") == "A")
-    println("Busca: 9 cenários passaram.")
+    fun busca(consulta: String, vararg nomes: Pair<String, String?>) =
+        Busca.buscar(nomes.toList(), consulta, { Busca.nome(it.first) }, { it.second })
+    val chrome = "Chrome" to null
+    val nota = "Notas" to "Chome"
+    check(busca("chome", chrome).aproximado)
+    check(busca("crhome", chrome).itens == listOf(chrome))
+    check(busca("chome", chrome, nota).let { !it.aproximado && it.itens == listOf(nota) })
+    check(busca("chome", chrome, "Chome Beta" to null, nota).itens ==
+        listOf("Chome Beta" to null, nota))
+    check(busca("chro", chrome).let { !it.aproximado && it.itens == listOf(chrome) })
+    check(busca("chm", chrome).itens.isEmpty())
+    check(busca("chx+ome", chrome).itens.isEmpty())
+    check(busca("chome", *(1..7).map { "Chrome $it" to null }.toTypedArray()).itens.size == 5)
+    check(resultados("chome", "Chrome").isEmpty())
+    println("Busca: 18 cenários passaram.")
 }

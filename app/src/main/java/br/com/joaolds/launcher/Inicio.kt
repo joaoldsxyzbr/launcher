@@ -13,6 +13,7 @@ import android.content.pm.LauncherApps
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -68,6 +69,11 @@ class Inicio : Activity() {
     private val pt = Locale.forLanguageTag("pt-BR")
     private val io = Executors.newSingleThreadExecutor()
     private val atalhosFavoritos by lazy { AtalhosFavoritos(this, io) }
+    private companion object {
+        const val EXPORTAR_BACKUP = 20
+        const val IMPORTAR_BACKUP = 21
+    }
+    private val ioBackup = Executors.newSingleThreadExecutor()
     private val relogio = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
     private lateinit var fundoDoLauncher: FrameLayout
@@ -75,8 +81,14 @@ class Inicio : Activity() {
     private var grupoAberto: String? = null
     private val catalogoLocal by lazy { CatalogoLocal(prefs) }
     private val organizarFavoritos by lazy { OrganizarFavoritos(this) }
+    private val iconesPersonalizados by lazy { IconesPersonalizados(this) }
+    private var componenteParaIcone: String? = null
     private lateinit var raiz: LinearLayout
     private lateinit var cabecalho: LinearLayout
+    private lateinit var espacoWidget: FrameLayout
+    private val posWidget = IntArray(2)
+    private val widget by lazy { WidgetOpcional(this, ::atualizarWidget) }
+    private var inicioVisivel = false
     private lateinit var lista: ListView
     private lateinit var faixaBusca: View
     private val posFaixaBusca = IntArray(2)
@@ -128,6 +140,7 @@ class Inicio : Activity() {
         densidade = Densidade.entries.firstOrNull {
             it.name == prefs.getString("densidade_lista", null)
         } ?: Densidade.PADRAO
+        componenteParaIcone = savedInstanceState?.getString("componente_para_icone")
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         val janela = FrameLayout(this)
         fundoDoLauncher = janela
@@ -148,6 +161,9 @@ class Inicio : Activity() {
         }
         cabecalho = coluna().apply { setPadding(dp(24),dp(4),dp(24),dp(5)) }
         raiz.addView(cabecalho, LinearLayout.LayoutParams(-1,-2))
+        espacoWidget = FrameLayout(this).apply { visibility = View.GONE }
+        raiz.addView(espacoWidget, LinearLayout.LayoutParams(-1,-2))
+        widget.restaurar(savedInstanceState)
         val corpo = faixa()
         lista = ListView(this).apply {
             divider = null
@@ -200,6 +216,34 @@ class Inicio : Activity() {
         }.isSuccess
     }
 
+    override fun onStart() {
+        super.onStart()
+        inicioVisivel = true
+        atualizarWidget()
+    }
+
+    override fun onStop() {
+        inicioVisivel = false
+        widget.visibilidade(false)
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        widget.salvar(outState)
+        outState.putString("componente_para_icone", componenteParaIcone)
+        super.onSaveInstanceState(outState)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            0x6a31 -> receberIcone(resultCode, data)
+            EXPORTAR_BACKUP, IMPORTAR_BACKUP -> receberBackup(requestCode, resultCode, data)
+            else -> widget.resultado(requestCode, resultCode, data)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         relogio.post(pulso)
@@ -213,6 +257,7 @@ class Inicio : Activity() {
         relogio.removeCallbacks(atualizaCatalogo)
         geracao++
         io.shutdownNow()
+        ioBackup.shutdownNow()
         super.onDestroy()
     }
 
@@ -227,18 +272,21 @@ class Inicio : Activity() {
     @Suppress("DEPRECATION")
     private fun carregarApps() {
         val chamada = ++geracao
+        val pacoteEscolhido = prefs.getString("pacote_icones", null)
         io.execute {
             val resultado = runCatching {
+                val pacoteDeIcones = iconesPersonalizados.carregarPacote(pacoteEscolhido)
                 val consulta = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 val idioma = Collator.getInstance(pt)
                 packageManager.queryIntentActivities(consulta,0).asSequence()
                     .filter { it.activityInfo.packageName != packageName }
                     .map { item ->
                         val classe = item.activityInfo
-                        App(item.loadLabel(packageManager).toString()
-                            .ifBlank { classe.packageName },
-                            ComponentName(classe.packageName,classe.name),
-                            runCatching { item.loadIcon(packageManager) }.getOrNull())
+                        val componente = ComponentName(classe.packageName, classe.name)
+                        App(item.loadLabel(packageManager).toString().ifBlank { classe.packageName },
+                            componente, iconesPersonalizados.resolver(componente, pacoteDeIcones) {
+                                runCatching { item.loadIcon(packageManager) }.getOrNull()
+                            })
                     }
                     .distinctBy { it.chave }
                     .sortedWith(compareBy<App> { it.letra == "#" }
@@ -345,6 +393,7 @@ class Inicio : Activity() {
             }
         }
         atualizarLinhas()
+        atualizarWidget()
         lista.setSelection(0)
         if (mudouTela) suavizarEntradaDaLista(nova)
     }
@@ -360,6 +409,30 @@ class Inicio : Activity() {
         lista.alpha = .83f
         lista.animate().alpha(1f).setDuration(115L)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    private fun atualizarWidget() {
+        val mostrarNaHome = tela == Tela.INICIO
+        widget.visibilidade(mostrarNaHome && inicioVisivel)
+        val vista = if (mostrarNaHome) widget.obterVista() else null
+        if (vista == null) {
+            espacoWidget.removeAllViews()
+            espacoWidget.visibility = View.GONE
+        } else {
+            if (vista.parent !== espacoWidget) {
+                espacoWidget.removeAllViews()
+                espacoWidget.addView(vista, FrameLayout.LayoutParams(-1, dp(WidgetOpcional.ALTURA_DP)))
+            }
+            espacoWidget.visibility = View.VISIBLE
+        }
+    }
+
+    private fun dentroDoWidget(evento: MotionEvent): Boolean {
+        if (espacoWidget.visibility != View.VISIBLE) return false
+        espacoWidget.getLocationInWindow(posWidget)
+        return evento.x >= posWidget[0] + espacoWidget.paddingLeft &&
+            evento.x < posWidget[0] + espacoWidget.width - espacoWidget.paddingRight &&
+            evento.y >= posWidget[1] && evento.y < posWidget[1] + espacoWidget.height - espacoWidget.paddingBottom
     }
 
     private fun atualizarHora() {
@@ -464,11 +537,16 @@ class Inicio : Activity() {
                 else listOf(Linha(titulo = "SUGESTÕES")) + sugestoes.map { Linha(app = it) }
             }
             else -> {
-                val peloNomeVisivel = Busca.ordenar(apps, consulta) { it.nomeBusca }
-                val peloNomeOriginal = apps.filter { it.apelido != null && Busca.bate(it.nomeOriginal, consulta) }
-                (peloNomeVisivel + peloNomeOriginal).distinctBy { it.chave }
-                    .map { Linha(app = it) }
-                    .ifEmpty { listOf(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true)) }
+                val resultado = Busca.buscar(apps, consulta, { it.nomeBusca }) {
+                    if (it.apelido != null) it.nomeOriginal else null
+                }
+                if (resultado.itens.isEmpty()) {
+                    listOf(Linha(titulo = "Nenhum aplicativo encontrado.", aviso = true))
+                } else buildList {
+                    // Um palpite sempre exige toque; Enter só abre um resultado direto.
+                    if (resultado.aproximado) add(Linha(titulo = "RESULTADOS APROXIMADOS"))
+                    resultado.itens.forEach { add(Linha(app = it)) }
+                }
             }
         }
         adaptador.notifyDataSetChanged()
@@ -525,6 +603,9 @@ class Inicio : Activity() {
         if (cabecalho.paddingStart != cabecalhoInicio || cabecalho.paddingEnd != cabecalhoFim) {
             cabecalho.setPaddingRelative(cabecalhoInicio, cabecalho.paddingTop,
                 cabecalhoFim, cabecalho.paddingBottom)
+        }
+        if (espacoWidget.paddingStart != cabecalhoInicio || espacoWidget.paddingEnd != cabecalhoFim) {
+            espacoWidget.setPaddingRelative(cabecalhoInicio, 0, cabecalhoFim, dp(12))
         }
         val inicio = dp(if (mostrar && indiceEsquerdo) 54 else 16)
         val fim = dp(if (mostrar && !indiceEsquerdo) 54 else 16)
@@ -614,7 +695,7 @@ class Inicio : Activity() {
         if (evento.actionMasked == MotionEvent.ACTION_DOWN) {
             xInicial = evento.x
             yInicial = evento.y
-            podeBuscar = tela == Tela.INICIO && !lista.canScrollVertically(1)
+            podeBuscar = tela == Tela.INICIO && !lista.canScrollVertically(1) && !dentroDoWidget(evento)
             ultimaLetra = null
             indice.getLocationInWindow(posIndice)
             indiceCancelado = false
@@ -794,7 +875,83 @@ class Inicio : Activity() {
             val novos = acoes.getValue(opcoes[opcao]).invoke()
             prefs.edit().putString("favoritos",novos.joinToString("\n")).apply()
             atualizarLinhas()
-        }.show()
+        }.setNeutralButton("Ícone") { _, _ -> personalizarIcone(app) }.show()
+    }
+
+    private fun personalizarIcone(app: App) {
+        AlertDialog.Builder(this).setTitle("Ícone: ${app.nome}")
+            .setItems(arrayOf("Escolher imagem local", "Remover ícone personalizado")) { _, acao ->
+                if (acao == 0) {
+                    componenteParaIcone = app.chave
+                    try {
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            type = "image/*"
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }, 0x6a31)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        componenteParaIcone = null
+                        avisoIcone("O seletor de imagens não está disponível.")
+                    }
+                } else {
+                    io.execute {
+                        val removeu = iconesPersonalizados.restaurar(app.chave)
+                        runOnUiThread {
+                            if (isDestroyed || isFinishing) return@runOnUiThread
+                            if (removeu) carregarApps() else avisoIcone("Não consegui remover o ícone.")
+                        }
+                    }
+                }
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun receberIcone(resultCode: Int, data: Intent?) {
+        val chave = componenteParaIcone ?: return
+        componenteParaIcone = null
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        io.execute {
+            val salvou = iconesPersonalizados.salvar(chave, uri)
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (salvou) carregarApps()
+                else avisoIcone("Escolha um PNG, JPEG ou WebP local de até 2 MB e 4096 pixels por lado.")
+            }
+        }
+    }
+
+    private fun escolherPacoteDeIcones() {
+        io.execute {
+            val pacotes = runCatching { iconesPersonalizados.listarPacotes() }.getOrDefault(emptyList())
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val nomes = listOf("Usar ícones do Android") + pacotes.map { it.nome }
+                AlertDialog.Builder(this).setTitle("Pacote de ícones")
+                    .setItems(nomes.toTypedArray()) { _, opcao ->
+                        val id = pacotes.getOrNull(opcao - 1)?.id
+                        if (id == null) {
+                            prefs.edit().remove("pacote_icones").apply()
+                            carregarApps()
+                        } else io.execute {
+                            val compativel = iconesPersonalizados.carregarPacote(id) != null
+                            runOnUiThread {
+                                if (!isDestroyed && !isFinishing) {
+                                    if (compativel) {
+                                        prefs.edit().putString("pacote_icones", id).apply()
+                                        carregarApps()
+                                    } else avisoIcone("Esse pacote não tem um mapa de ícones compatível.")
+                                }
+                            }
+                        }
+                    }.setNegativeButton("Cancelar", null).show()
+            }
+        }
+    }
+
+    private fun avisoIcone(texto: String) {
+        Toast.makeText(this, texto, Toast.LENGTH_LONG).show()
     }
 
     private fun renomearApp(app: App) {
@@ -903,6 +1060,11 @@ class Inicio : Activity() {
         if (buscaEstaVazia() && sugestoesOcultas().isNotEmpty()) {
             acoes["Restaurar sugestões ocultas"] = { restaurarSugestoes() }
         }
+        acoes["Pacote de ícones"] = { escolherPacoteDeIcones() }
+        acoes["Widget do Início"] = {
+            widget.gerenciar(raiz.width - espacoWidget.paddingLeft - espacoWidget.paddingRight)
+        }
+        acoes["Backup local"] = { opcoesBackup() }
         AlertDialog.Builder(this).setTitle("Configurações")
             .setItems(acoes.keys.toTypedArray()) { _, indice -> acoes.values.elementAt(indice)() }
             .show()
@@ -1020,6 +1182,102 @@ class Inicio : Activity() {
                 atualizarLinhas()
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun opcoesBackup() {
+        AlertDialog.Builder(this).setTitle("Backup local")
+            .setItems(arrayOf("Exportar favoritos e ajustes", "Importar backup")) { _, opcao ->
+                val exportar = opcao == 0
+                val intent = Intent(if (exportar) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+                    .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                if (exportar) intent.putExtra(Intent.EXTRA_TITLE, "launcher-backup.txt")
+                try {
+                    startActivityForResult(intent, if (exportar) EXPORTAR_BACKUP else IMPORTAR_BACKUP)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(this, "O seletor de arquivos não está disponível.", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
+    private fun receberBackup(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data
+        if (uri == null || uri.scheme != "content") {
+            Toast.makeText(this, "Não foi possível acessar o arquivo selecionado.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (requestCode == EXPORTAR_BACKUP) exportarBackup(uri) else importarBackup(uri)
+    }
+
+    private fun exportarBackup(uri: Uri) {
+        val dados = BackupLocal.Dados(ordem("favoritos"), indiceEsquerdo)
+        ioBackup.execute {
+            val resultado = runCatching {
+                val bytes = BackupLocal.gravar(dados)
+                val saida = contentResolver.openOutputStream(uri, "wt")
+                    ?: throw java.io.IOException("Sem acesso ao arquivo de destino.")
+                saida.use { it.write(bytes) }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val mensagem = if (resultado.isSuccess) "Backup exportado." else "Não foi possível exportar o backup."
+                Toast.makeText(this, mensagem, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun importarBackup(uri: Uri) {
+        ioBackup.execute {
+            val resultado = runCatching {
+                val entrada = contentResolver.openInputStream(uri)
+                    ?: throw java.io.IOException("Sem acesso ao arquivo selecionado.")
+                entrada.use(BackupLocal::ler)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                resultado.onSuccess(::revisarBackup).onFailure { erro ->
+                    val mensagem = (erro as? BackupLocal.Invalido)?.message
+                        ?: "Não foi possível ler o backup."
+                    AlertDialog.Builder(this).setTitle("Backup não importado")
+                        .setMessage("$mensagem Nenhum dado foi alterado.")
+                        .setPositiveButton("Fechar", null).show()
+                }
+            }
+        }
+    }
+
+    private fun revisarBackup(dados: BackupLocal.Dados) {
+        val quantidadeAtual = ordem("favoritos").size
+        val ladoAtual = if (indiceEsquerdo) "esquerda" else "direita"
+        val ladoNovo = if (dados.indiceEsquerdo) "esquerda" else "direita"
+        val nomes = apps.associate { it.chave to it.nome }
+        val amostra = dados.favoritos.take(5).joinToString(", ") { id ->
+            nomes[id]?.replace('\n', ' ')?.take(40) ?: id.substringBefore('/')
+        }
+        val lista = if (amostra.isEmpty()) "" else "Ordem no backup: $amostra" +
+            (if (dados.favoritos.size > 5) " e mais ${dados.favoritos.size - 5}" else "") + ".\n"
+        AlertDialog.Builder(this).setTitle("Revisar backup")
+            .setMessage(
+                "Favoritos: $quantidadeAtual agora; ${dados.favoritos.size} no backup.\n" +
+                "Índice: $ladoAtual → $ladoNovo.\n$lista\n" +
+                "Isso substitui a lista e sua ordem. Apps não instalados ficam na lista salva, " +
+                "mas não aparecem até voltarem ao aparelho. O histórico e outros ajustes não mudam."
+            )
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Substituir") { _, _ ->
+                prefs.edit()
+                    .putString("favoritos", dados.favoritos.joinToString("\n"))
+                    .putBoolean("indice_esquerdo", dados.indiceEsquerdo)
+                    .apply()
+                indiceEsquerdo = dados.indiceEsquerdo
+                indice.layoutParams = posicaoIndice()
+                letraAmpliada.layoutParams = posicaoLetraAmpliada()
+                redimensionarIndice()
+                atualizarLinhas()
+                Toast.makeText(this, "Backup restaurado.", Toast.LENGTH_SHORT).show()
+            }.show()
     }
 
     private fun mostrarGestos() {

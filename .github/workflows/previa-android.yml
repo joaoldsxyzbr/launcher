@@ -26,6 +26,15 @@ jobs:
         run: |
           kotlinc app/src/main/java/br/com/joaolds/launcher/Busca.kt testes/BuscaTeste.kt -include-runtime -d "$RUNNER_TEMP/busca-teste.jar"
           java -jar "$RUNNER_TEMP/busca-teste.jar"
+      - name: Testar dados de ícones, backup e contrato do widget
+        run: |
+          base=app/src/main/java/br/com/joaolds/launcher
+          kotlinc "$base/IconeDados.kt" testes/IconeDadosTeste.kt -include-runtime -d "$RUNNER_TEMP/icones-teste.jar"
+          java -jar "$RUNNER_TEMP/icones-teste.jar"
+          kotlinc "$base/BackupLocal.kt" testes/BackupLocalTeste.kt -include-runtime -d "$RUNNER_TEMP/backup-teste.jar"
+          java -jar "$RUNNER_TEMP/backup-teste.jar"
+          python3 testes/icones_contrato.py
+          python3 testes/widget_contrato.py
       - name: Testar o roteiro de medição
         run: python3 -m unittest discover -s testes -p 'test_medir_fluidez.py'
       - name: Verificar manifesto sem acesso sensível
@@ -61,7 +70,7 @@ jobs:
             resultado=0;
             python3 testes/papel_de_parede_android.py || resultado=1;
             adb shell pm clear br.com.joaolds.launcher || resultado=1;
-            python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/atalhos_inicio.py && python3 testes/densidade_lista.py && python3 testes/alfabeto_regressao.py && python3 testes/organizar_favoritos.py && python3 testes/organizar_catalogo.py && python3 testes/grupos_favoritos.py && python3 testes/busca_favoritos_rolaveis.py || resultado=1;
+            python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/atalhos_inicio.py && python3 testes/densidade_lista.py && python3 testes/alfabeto_regressao.py && python3 testes/organizar_favoritos.py && python3 testes/organizar_catalogo.py && python3 testes/grupos_favoritos.py && python3 testes/busca_favoritos_rolaveis.py && python3 testes/animacoes_ativas.py || resultado=1;
             exit "$resultado"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
