@@ -41,7 +41,13 @@ jobs:
           for versao in base candidato; do
             gradle --no-daemon -p "$versao" :app:assembleDebug
           done
+          gradle --no-daemon -p candidato :app:assembleDebugAndroidTest
           mkdir -p medidas
+          if test -r "$HOME/.android/debug.keystore"; then
+            echo "Chave de debug default do Gradle legível nesta etapa."
+          else
+            echo "Chave de debug default do Gradle indisponível; fixture tem chave independente."
+          fi
           build_tools="$(dirname "$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)")"
           for versao in base candidato; do
             apk="$versao/app/build/outputs/apk/debug/app-debug.apk"
@@ -76,6 +82,16 @@ jobs:
           disable-animations: true
           script: >-
             adb -e shell getprop ro.build.fingerprint > medidas/android-fingerprint.txt &&
+            bash medicao/testes/gerar-fixture-catalogo.sh 50 "$RUNNER_TEMP/fixture-rail.apk" &&
+            adb -e install --no-streaming -t "$RUNNER_TEMP/fixture-rail.apk" &&
+            adb -e install --no-streaming -t candidato/app/build/outputs/apk/debug/app-debug.apk &&
+            adb -e install --no-streaming -t candidato/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk &&
+            adb -e shell am instrument -w -e fixture indice br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture > medidas/regressao-indice.txt &&
+            cat medidas/regressao-indice.txt &&
+            grep -q "INDICE_FIXTURE_OK" medidas/regressao-indice.txt &&
+            grep -q "INSTRUMENTATION_CODE: -1" medidas/regressao-indice.txt &&
+            adb -e uninstall br.com.joaolds.launcherfixture &&
+            adb -e uninstall br.com.joaolds.launcher.test &&
             for n in 0 50 250 500; do
             AVD_DESCARTAVEL=1 bash medicao/testes/medir-ab.sh
             base/app/build/outputs/apk/debug/app-debug.apk
