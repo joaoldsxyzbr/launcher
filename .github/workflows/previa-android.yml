@@ -3,7 +3,7 @@ name: Prévia do launcher Android
 on:
   workflow_dispatch:
   push:
-    branches: [experiencia/organizacao, experiencia/desempenho, experiencia/previa-unificada]
+    branches: [experiencia/organizacao, experiencia/desempenho, experiencia/previa-unificada, trabalho/catalogo-incremental]
     paths: ["app/**", "testes/**", ".github/workflows/previa-android.yml"]
 
 permissions:
