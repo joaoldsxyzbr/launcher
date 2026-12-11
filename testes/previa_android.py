@@ -1,6 +1,7 @@
 """Testa a interface nativa Android em um emulador já iniciado."""
 import re
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -83,7 +84,7 @@ def instalar():
             time.sleep(6)
 
 
-def executar():
+def executar(apenas_abertura=False):
     CAPTURAS.mkdir(exist_ok=True)
     print(adb("shell", "df", "-h", "/data").decode(), flush=True)
     instalar()
@@ -98,6 +99,17 @@ def executar():
     print(inicio, flush=True)
     if "Error:" in inicio or "Exception" in inicio:
         raise AssertionError(inicio)
+    if apenas_abertura:
+        api = adb("shell", "getprop", "ro.build.version.sdk").decode().strip()
+        assert api == "37", f"API inesperada no emulador do Android 17: {api}"
+        aguardar_janela(lambda janela: APP.split("/")[0] in janela, "Launcher não abriu no Android 17")
+        pid = adb("shell", "pidof", APP.split("/")[0]).decode().strip()
+        time.sleep(3)
+        assert pid and adb("shell", "pidof", APP.split("/")[0]).decode().strip() == pid
+        aguardar_janela(lambda janela: APP.split("/")[0] in janela, "Launcher não permaneceu em primeiro plano")
+        capturar("01-abertura-android-17.png")
+        print("Android 17: APK instalado, Activity em primeiro plano e processo estável na abertura.")
+        return
     texto("PARA COMEÇAR")
     inicial = list(arvore().iter("node"))
     assert not any(n.get("text") in {"Início", "Apps", "Busca"} for n in inicial), "Barra antiga segue visível"
@@ -189,12 +201,18 @@ def executar():
         capturar("05-indice-esquerdo-fonte-maior.png")
     finally:
         adb("shell", "settings", "put", "system", "font_scale", "1.0")
-    print("Índice à esquerda e tela com fonte de 130% conferidos.")
+    tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "menu do launcher"))
+    tocar(texto("Como usar os gestos"))
+    texto("Como usar os gestos")
+    encontrar(lambda n: "barra de status" in n.get("text", "").lower(), "explicação das notificações")
+    capturar("06-guia-de-gestos.png")
+    tocar(texto("Entendi"))
+    print("Índice à esquerda, fonte de 130% e guia de gestos conferidos.")
 
 
 if __name__ == "__main__":
     try:
-        executar()
+        executar(apenas_abertura='--apenas-abertura' in sys.argv)
     except Exception:
         try:
             capturar("diagnostico-tela-ao-falhar.png")
