@@ -49,7 +49,8 @@ class Inicio : Activity() {
         val letra = Busca.grupo(nome)
     }
     private enum class Tela { INICIO, APPS, BUSCA }
-    private data class Linha(val app: App? = null, val titulo: String = "", val aviso: Boolean = false)
+    private data class Linha(val app: App? = null, val titulo: String = "", val aviso: Boolean = false,
+                             val grupo: GrupoFavorito? = null, val dentroDeGrupo: Boolean = false)
     private val fundo = Color.rgb(17,20,24)
     private val painel = Color.rgb(31,36,41)
     private val texto = Color.rgb(244,245,237)
@@ -59,6 +60,8 @@ class Inicio : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private val relogio = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
+    private val gruposFavoritos by lazy { GruposFavoritos(prefs) }
+    private var grupoAberto: String? = null
     private lateinit var raiz: LinearLayout
     private lateinit var cabecalho: LinearLayout
     private lateinit var lista: ListView
@@ -132,10 +135,21 @@ class Inicio : Activity() {
             clipToPadding = false
             setPadding(dp(16),0,dp(8),dp(6))
             adapter = adaptador
-            setOnItemClickListener { _, _, pos, _ -> linhas.getOrNull(pos)?.app?.let(::abrir) }
+            setOnItemClickListener { _, _, pos, _ ->
+                val linha = linhas.getOrNull(pos) ?: return@setOnItemClickListener
+                val grupo = linha.grupo
+                if (grupo == null) linha.app?.let(::abrir)
+                else {
+                    grupoAberto = if (grupoAberto == grupo.id) null else grupo.id
+                    atualizarLinhas()
+                }
+            }
             setOnItemLongClickListener { _, _, pos, _ ->
-                val app = linhas.getOrNull(pos)?.app ?: return@setOnItemLongClickListener false
-                alterarFavorito(app); true
+                val linha = linhas.getOrNull(pos) ?: return@setOnItemLongClickListener false
+                if (linha.grupo != null) menuGrupo(linha.grupo)
+                else if (linha.app != null) alterarFavorito(linha.app)
+                else return@setOnItemLongClickListener false
+                true
             }
         }
         corpo.addView(lista, LinearLayout.LayoutParams(0,-1,1f))
@@ -223,6 +237,7 @@ class Inicio : Activity() {
             return
         }
         tela = nova
+        if (nova != Tela.INICIO) grupoAberto = null
         if (nova != Tela.APPS) letraAposLayout = null
         faixaBusca.visibility = if (nova == Tela.INICIO) View.VISIBLE else View.GONE
         campo = null
@@ -301,12 +316,24 @@ class Inicio : Activity() {
     private fun atualizarLinhas() {
         val porId = apps.associateBy { it.chave }
         val favoritos = ordem("favoritos").mapNotNull(porId::get)
+        val grupos = if (tela == Tela.INICIO) gruposFavoritos.listar() else emptyList()
         val consulta = campo?.text?.toString().orEmpty()
         secoes.clear()
         linhas = when {
             carregando -> listOf(Linha(titulo = "Carregando os aplicativos…",aviso = true))
-            tela == Tela.INICIO -> if (favoritos.isNotEmpty()) {
-                listOf(Linha(titulo = "FAVORITOS")) + favoritos.map { Linha(app = it) }
+            tela == Tela.INICIO -> if (favoritos.isNotEmpty() || grupos.isNotEmpty()) {
+                buildList {
+                    add(Linha(titulo = "FAVORITOS"))
+                    favoritos.forEach { add(Linha(app = it)) }
+                    grupos.forEach { grupo ->
+                        add(Linha(grupo = grupo))
+                        if (grupoAberto == grupo.id) {
+                            val membros = grupo.chaves.mapNotNull(porId::get)
+                            if (membros.isEmpty()) add(Linha(titulo = "Nenhum app do grupo está disponível.", aviso = true))
+                            else membros.forEach { add(Linha(app = it, dentroDeGrupo = true)) }
+                        }
+                    }
+                }
             } else {
                 listOf(Linha(titulo = "PARA COMEÇAR"),
                     Linha(titulo = "Segure um aplicativo para fixar nos favoritos.",aviso = true)) +
@@ -583,7 +610,7 @@ class Inicio : Activity() {
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia")) { _, qual ->
+            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Grupos de favoritos","Sobre esta prévia")) { _, qual ->
                 if (qual == 0) trocar(Tela.APPS)
                 else if (qual == 1) trocar(Tela.BUSCA)
                 else if (qual == 2) inverterIndice()
@@ -598,10 +625,97 @@ class Inicio : Activity() {
                     }
                     startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 } else if (qual == 4) mostrarGestos()
+                else if (qual == 5) mostrarGrupos()
                 else AlertDialog.Builder(this).setTitle("Prévia 0.1")
                     .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
                     .setPositiveButton("Fechar",null).show()
             }.show()
+    }
+
+    private fun mostrarGrupos() {
+        val grupos = gruposFavoritos.listar()
+        val nomes = arrayOf("Criar grupo", *grupos.map { it.nome }.toTypedArray())
+        AlertDialog.Builder(this).setTitle("Grupos de favoritos").setItems(nomes) { _, posicao ->
+            if (posicao == 0) {
+                if (grupos.size >= GruposFavoritos.LIMITE) {
+                    Toast.makeText(this, "Limite de 12 grupos atingido.", Toast.LENGTH_SHORT).show()
+                } else editarNomeGrupo(null)
+            } else menuGrupo(grupos[posicao - 1])
+        }.setNegativeButton("Fechar", null).show()
+    }
+
+    private fun menuGrupo(grupo: GrupoFavorito) {
+        val opcoes = arrayOf("Renomear grupo", "Editar apps do grupo", "Excluir grupo")
+        AlertDialog.Builder(this).setTitle(grupo.nome).setItems(opcoes) { _, escolha ->
+            when (escolha) {
+                0 -> editarNomeGrupo(grupo)
+                1 -> escolherAppsDoGrupo(grupo, grupo.nome)
+                2 -> AlertDialog.Builder(this).setTitle("Excluir grupo?")
+                    .setMessage("Os apps e seus favoritos individuais não serão alterados.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Excluir") { _, _ ->
+                        gruposFavoritos.remover(grupo.id)
+                        if (grupoAberto == grupo.id) grupoAberto = null
+                        atualizarLinhas()
+                    }.show()
+            }
+        }.setNegativeButton("Fechar", null).show()
+    }
+
+    private fun editarNomeGrupo(grupo: GrupoFavorito?) {
+        val entrada = EditText(this).apply {
+            hint = "Nome do grupo"
+            contentDescription = hint
+            setSingleLine(true)
+            setText(grupo?.nome.orEmpty())
+            selectAll()
+        }
+        val dialogo = AlertDialog.Builder(this)
+            .setTitle(if (grupo == null) "Criar grupo" else "Renomear grupo")
+            .setView(FrameLayout(this).apply {
+                setPadding(dp(24), 0, dp(24), 0)
+                addView(entrada, FrameLayout.LayoutParams(-1, -2))
+            })
+            .setPositiveButton(if (grupo == null) "Continuar" else "Salvar", null)
+            .setNegativeButton("Cancelar", null).show()
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val nome = entrada.text.toString().trim()
+            if (!gruposFavoritos.nomeValido(nome) ||
+                gruposFavoritos.listar().any { it.id != grupo?.id && it.nome.equals(nome, true) }) {
+                entrada.error = "Use um nome único com até 40 caracteres."
+                return@setOnClickListener
+            }
+            if (grupo == null) {
+                dialogo.dismiss()
+                escolherAppsDoGrupo(null, nome)
+            } else if (gruposFavoritos.salvar(grupo.id, nome, grupo.chaves)) {
+                dialogo.dismiss()
+                atualizarLinhas()
+            }
+        }
+    }
+
+    private fun escolherAppsDoGrupo(grupo: GrupoFavorito?, nome: String) {
+        val opcoes = apps.toList()
+        val selecionados = grupo?.chaves.orEmpty().toMutableSet()
+        val marcas = BooleanArray(opcoes.size) { i -> opcoes[i].chave in selecionados }
+        val dialogo = AlertDialog.Builder(this)
+            .setTitle("Escolha de 2 a 16 apps")
+            .setMultiChoiceItems(opcoes.map { it.nome }.toTypedArray(), marcas) { _, i, marcado ->
+                if (marcado) selecionados.add(opcoes[i].chave) else selecionados.remove(opcoes[i].chave)
+            }
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar", null).show()
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (selecionados.size !in GruposFavoritos.MINIMO_APPS..GruposFavoritos.MAXIMO_APPS) {
+                Toast.makeText(this, "Escolha de 2 a 16 apps.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (gruposFavoritos.salvar(grupo?.id, nome, selecionados.toList())) {
+                dialogo.dismiss()
+                atualizarLinhas()
+            }
+        }
     }
 
     private fun mostrarGestos() {
@@ -623,11 +737,25 @@ class Inicio : Activity() {
         override fun getItem(position: Int) = linhas[position]
         override fun getItemId(position: Int) = position.toLong()
         override fun areAllItemsEnabled() = false
-        override fun isEnabled(position: Int) = getItem(position).app != null
-        override fun getViewTypeCount() = 2
-        override fun getItemViewType(position: Int) = if (isEnabled(position)) 1 else 0
+        override fun isEnabled(position: Int) = getItem(position).let { it.app != null || it.grupo != null }
+        override fun getViewTypeCount() = 3
+        override fun getItemViewType(position: Int) = getItem(position).let { if (it.grupo != null) 2 else if (it.app != null) 1 else 0 }
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val item = getItem(position)
+            item.grupo?.let { grupo ->
+                val aberto = grupoAberto == grupo.id
+                val linhaGrupo = (convertView as? LinearLayout) ?: faixa().apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = dp(59)
+                    setPadding(dp(12), 0, dp(12), 0)
+                    addView(rotulo("", 18f, texto, true), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(rotulo("", 20f, destaque, true).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+                }
+                (linhaGrupo.getChildAt(0) as TextView).text = grupo.nome
+                if (Build.VERSION.SDK_INT >= 30) linhaGrupo.stateDescription = if (aberto) "Expandido" else "Recolhido"
+                (linhaGrupo.getChildAt(1) as TextView).text = if (aberto) "⌄" else "›"
+                return linhaGrupo
+            }
             val app = item.app
             if (app == null) return ((convertView as? TextView) ?: rotulo("",13f,destaque,true)).apply {
                 text = item.titulo
@@ -646,6 +774,7 @@ class Inicio : Activity() {
                 addView(ImageView(this@Inicio),LinearLayout.LayoutParams(dp(36),dp(36)))
                 addView(rotulo("",18f,texto,false),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(16) })
             }
+            linha.setPadding(dp(if (item.dentroDeGrupo) 28 else 10), dp(4), dp(10), dp(4))
             (linha.getChildAt(0) as ImageView).setImageDrawable(
                 app.icone?.constantState?.newDrawable(resources) ?: app.icone ?: getDrawable(R.drawable.marca)
             )
