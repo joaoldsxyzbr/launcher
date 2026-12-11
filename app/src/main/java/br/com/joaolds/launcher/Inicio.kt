@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.UserHandle
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -25,6 +27,7 @@ import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -71,6 +74,17 @@ class Inicio : Activity() {
     private var tela = Tela.INICIO
     private var apps = emptyList<App>()
     private var carregando = true
+    private var catalogoMonitorado = false
+    private val monitorCatalogo = object : LauncherApps.Callback() {
+        override fun onPackageAdded(pacote: String, perfil: UserHandle) = recarregarCatalogo()
+        override fun onPackageRemoved(pacote: String, perfil: UserHandle) = recarregarCatalogo()
+        override fun onPackageChanged(pacote: String, perfil: UserHandle) = recarregarCatalogo()
+        override fun onPackagesAvailable(pacotes: Array<out String>, perfil: UserHandle, replacing: Boolean) =
+            recarregarCatalogo()
+        override fun onPackagesUnavailable(pacotes: Array<out String>, perfil: UserHandle, replacing: Boolean) =
+            recarregarCatalogo()
+    }
+    private val atualizaCatalogo = Runnable { carregarApps() }
     private var geracao = 0
     private var linhas = emptyList<Linha>()
     private val secoes = linkedMapOf<String,Int>()
@@ -82,8 +96,10 @@ class Inicio : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
-        raiz = coluna().apply { setBackgroundColor(fundo) }
-        raiz.setOnApplyWindowInsetsListener { view, ins ->
+        val janela = FrameLayout(this).apply { setBackgroundColor(fundo) }
+        raiz = coluna()
+        janela.addView(raiz, FrameLayout.LayoutParams(-1, -1))
+        janela.setOnApplyWindowInsetsListener { view, ins ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val barras = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val teclado = ins.getInsets(WindowInsets.Type.ime()).bottom
@@ -111,15 +127,39 @@ class Inicio : Activity() {
         }
         corpo.addView(lista, LinearLayout.LayoutParams(0,-1,1f))
         indice = coluna().apply { gravity = Gravity.CENTER }
-        corpo.addView(indice, LinearLayout.LayoutParams(dp(38),-1).apply { marginEnd = dp(5) })
+        janela.addView(indice, FrameLayout.LayoutParams(dp(48),-1, Gravity.END or Gravity.TOP).apply {
+            topMargin = dp(116)
+            bottomMargin = dp(28)
+            marginEnd = dp(4)
+        })
         raiz.addView(corpo, LinearLayout.LayoutParams(-1,0,1f))
-        setContentView(raiz)
+        setContentView(janela)
         trocar(Tela.INICIO)
+        catalogoMonitorado = runCatching {
+            getSystemService(LauncherApps::class.java).registerCallback(monitorCatalogo, relogio)
+        }.isSuccess
     }
 
-    override fun onResume() { super.onResume(); relogio.post(pulso); carregarApps() }
+    override fun onResume() {
+        super.onResume()
+        relogio.post(pulso)
+        if (carregando || !catalogoMonitorado) carregarApps()
+    }
     override fun onPause() { relogio.removeCallbacks(pulso); super.onPause() }
-    override fun onDestroy() { geracao++; io.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() {
+        if (catalogoMonitorado) {
+            getSystemService(LauncherApps::class.java).unregisterCallback(monitorCatalogo)
+        }
+        relogio.removeCallbacks(atualizaCatalogo)
+        geracao++
+        io.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun recarregarCatalogo() {
+        relogio.removeCallbacks(atualizaCatalogo)
+        relogio.postDelayed(atualizaCatalogo, 180L)
+    }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); trocar(Tela.INICIO) }
     @Suppress("DEPRECATION")
     override fun onBackPressed() { if (tela != Tela.INICIO) trocar(Tela.INICIO) else super.onBackPressed() }
@@ -148,7 +188,7 @@ class Inicio : Activity() {
             runOnUiThread {
                 if (chamada != geracao || isDestroyed) return@runOnUiThread
                 carregando = false
-                apps = resultado.getOrElse { emptyList() }
+                resultado.onSuccess { apps = it }
                 atualizarLinhas()
             }
         }
@@ -258,7 +298,10 @@ class Inicio : Activity() {
     }
 
     private fun atualizarIndice() {
-        indice.visibility = if (tela != Tela.BUSCA && apps.isNotEmpty()) View.VISIBLE else View.GONE
+        val mostrar = tela != Tela.BUSCA && apps.isNotEmpty()
+        indice.visibility = if (mostrar) View.VISIBLE else View.GONE
+        val direita = dp(if (mostrar) 54 else 16)
+        if (lista.paddingRight != direita) lista.setPadding(dp(16), 0, direita, dp(6))
         val letras = apps.map { Busca.grupo(it.nome) }.distinct()
         if (letras == letrasIndice) return
         letrasIndice = letras
