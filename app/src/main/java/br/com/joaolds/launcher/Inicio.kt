@@ -24,6 +24,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -75,6 +76,7 @@ class Inicio : Activity() {
     private var instanteUltimoToque = 0L
     private var ultimaLetra: String? = null
     private var letrasIndice = emptyList<String>()
+    private var letraAposLayout: String? = null
     private var xInicial = 0f
     private var yInicial = 0f
     private var podeBuscar = false
@@ -221,6 +223,7 @@ class Inicio : Activity() {
             return
         }
         tela = nova
+        if (nova != Tela.APPS) letraAposLayout = null
         faixaBusca.visibility = if (nova == Tela.INICIO) View.VISIBLE else View.GONE
         campo = null
         tituloHora = null
@@ -418,8 +421,26 @@ class Inicio : Activity() {
     }
 
     private fun irParaLetra(letra: String) {
-        if (tela != Tela.APPS) trocar(Tela.APPS)
-        secoes[letra]?.let { lista.setSelectionFromTop(it, 0) }
+        if (tela != Tela.APPS) {
+            trocar(Tela.APPS)
+            letraAposLayout = letra
+            // A primeira medição do ListView pode substituir a seleção aplicada antes do layout.
+            lista.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    lista.viewTreeObserver.removeOnPreDrawListener(this)
+                    val alvo = letraAposLayout
+                    letraAposLayout = null
+                    val posicao = if (tela == Tela.APPS && alvo != null) secoes[alvo] else null
+                    if (posicao == null || posicao == 0) return true
+                    lista.setSelectionFromTop(posicao, 0)
+                    return false
+                }
+            })
+        } else if (letraAposLayout != null) {
+            letraAposLayout = letra
+        } else {
+            secoes[letra]?.let { lista.setSelectionFromTop(it, 0) }
+        }
     }
 
     override fun dispatchTouchEvent(evento: MotionEvent): Boolean {
