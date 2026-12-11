@@ -1,7 +1,7 @@
 name: Configurações do Launcher Android
 on:
   push:
-    branches: [experiencia/configuracoes-categorias]
+    branches: [experiencia/configuracoes-categorias, experiencia/configuracoes-controles]
     paths: ['app/**', 'testes/**', '.github/workflows/configuracoes-android.yml']
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: python3 testes/configuracoes_android.py
+          script: python3 testes/controles_configuracoes_android.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
