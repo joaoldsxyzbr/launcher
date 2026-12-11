@@ -38,6 +38,16 @@ def amostra():
             time.sleep(2)
 
 
+def aguardar_grafite():
+    esperado = [(21, 21, 21)] * 16  # #151515 dos recursos do tema.
+    for _ in range(12):
+        observado = amostra()
+        if observado == esperado:
+            return observado
+        time.sleep(0.25)
+    raise AssertionError(f"Fundo grafite não estabilizou: {observado}")
+
+
 def executar():
     if int(adb("shell", "getprop", "ro.build.version.sdk")) < 34:
         return
@@ -57,7 +67,7 @@ def executar():
     if b"com.google.android.apps.nexuslauncher/" in antigo:
         adb("shell", "am", "force-stop", "com.google.android.apps.nexuslauncher")
     reiniciar()
-    base = amostra()
+    base = aguardar_grafite()
     menu()
     tocar(texto("Mostrar papel de parede"))
     inicio()
@@ -91,14 +101,9 @@ def executar():
     menu()
     tocar(texto("Ocultar papel de parede"))
     inicio()
-    for _ in range(12):
-        restaurado = amostra()
-        if restaurado == base:
-            break
-        time.sleep(0.25)
-    assert restaurado == base, f"Desativar não restaurou o fundo original: {restaurado}"
+    aguardar_grafite()
     reiniciar()
-    assert amostra() == base, "Fundo original não persistiu"
+    aguardar_grafite()
     print("Papel de parede, contraste de fundo e persistência conferidos.", flush=True)
 
 

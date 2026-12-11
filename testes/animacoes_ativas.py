@@ -1,9 +1,22 @@
 """Valida os gestos do launcher com animações normais no Android 15; não mede FPS."""
 from busca_favoritos_rolaveis import estado
-from previa_android import APP, adb, aguardar_janela, arvore, centro, deslizar, encontrar, texto, tocar
+from previa_android import APP, adb, aguardar_janela, arvore, capturar, centro, deslizar, encontrar, texto, tocar
 import re
 
 ESCALAS = ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
+
+
+def conferir_inicio(etapa):
+    try:
+        encontrar(lambda n: n.get("content-desc", "").endswith(". Abrir alarmes"), etapa)
+        nos = [n.attrib for n in arvore().iter("node")]
+        assert not any(n.get("class") == "android.widget.EditText" for n in nos), "Campo de busca ficou na Home"
+        assert not any(n.get("text") == "Todos os apps" for n in nos), "Lista de apps ficou aberta"
+    except AssertionError:
+        print([(n.get("package"), n.get("text"), n.get("content-desc"))
+               for n in arvore().iter("node")][:55], flush=True)
+        capturar("diagnostico-home-animacoes.png")
+        raise
 
 
 def executar():
@@ -29,9 +42,10 @@ def executar():
         texto("Chrome")
         adb("shell", "input", "keyevent", "KEYCODE_ENTER")
         aguardar_janela(lambda j: "com.android.chrome/" in j, "Chrome não abriu pela busca")
+        encontrar(lambda n: n.get("package") == "com.android.chrome", "Chrome no primeiro plano pela busca")
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
         aguardar_janela(lambda j: pacote in j, "Home não voltou após abrir pela busca")
-        texto("FAVORITOS")
+        conferir_inicio("relógio ao voltar da busca")
         regua = lambda letra: encontrar(lambda n: n.get("content-desc") == f"Ir para {letra}", f"régua {letra}")
         outra = next((n.get("content-desc")[len("Ir para "):]
                       for n in arvore().iter("node")
@@ -43,10 +57,12 @@ def executar():
         texto("Todos os apps")
         tocar(texto("Chrome"))
         aguardar_janela(lambda j: "com.android.chrome/" in j, "Chrome não abriu pela régua")
+        encontrar(lambda n: n.get("package") == "com.android.chrome", "Chrome no primeiro plano pela régua")
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
         aguardar_janela(lambda j: pacote in j, "Home não voltou ao launcher")
-        texto("FAVORITOS")
+        conferir_inicio("relógio ao voltar da régua")
         regua("C")
+        capturar("08-inicio-com-animacoes.png")
         print("Animações em 1x: busca e foco, arraste de letras, abertura e retorno à Home conferidos.")
     finally:
         for chave, valor in zip(ESCALAS, originais):
