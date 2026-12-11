@@ -145,7 +145,14 @@ def executar(apenas_abertura=False):
     capturar("03-busca.png")
     adb("shell", "input", "keyevent", "KEYCODE_ENTER")
     aguardar_janela(lambda janela: "com.android.chrome/" in janela, "Enter não abriu o único resultado")
+    # O primeiro frame do Chrome pode ainda estar entrando quando o sistema reporta foco.
+    time.sleep(1)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    try:
+        aguardar_janela(lambda janela: APP.split("/")[0] in janela, "Home não voltou ao launcher")
+    except AssertionError:
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        aguardar_janela(lambda janela: APP.split("/")[0] in janela, "Home não voltou ao launcher após repetir")
     texto("PARA COMEÇAR")
     print("Enter abre resultado único e Home volta ao início.", flush=True)
     x, y = centro(texto("Chrome"))
