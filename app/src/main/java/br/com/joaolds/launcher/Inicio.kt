@@ -180,7 +180,7 @@ class Inicio : Activity() {
         when (nova) {
             Tela.INICIO -> {
                 tituloHora = rotulo("",68f,texto,true).apply { includeFontPadding = false; letterSpacing = -.035f }
-                tituloData = rotulo("",16f,suave)
+                tituloData = rotulo("",16f,suave,false)
                 cabecalho.addView(tituloHora, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(12) })
                 cabecalho.addView(tituloData, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(18) })
                 atualizarHora()
