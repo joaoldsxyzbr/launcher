@@ -39,7 +39,11 @@ def executar():
         assert texto(nome).get("checked") == "true", "Cancelar alterou os favoritos"
         acao(nome)
     acao("Salvar")
-    texto("PARA COMEÇAR")
+    try:
+        texto("PARA COMEÇAR")
+    except AssertionError as erro:
+        visiveis = [no.get("text") for no in arvore().iter("node") if no.get("text")]
+        raise AssertionError(f"Esperava a tela sem favoritos, visível: {visiveis}") from erro
     adb("shell", "am", "force-stop", APP.split("/")[0])
     adb("shell", "am", "start", "-W", "-n", APP)
     texto("PARA COMEÇAR")
