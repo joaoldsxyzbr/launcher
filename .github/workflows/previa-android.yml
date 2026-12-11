@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   previa:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Valida favoritos e aumenta espaco de dados do Android 17'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Confere indice canhoto fonte maior e instalacao no Android 17'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
