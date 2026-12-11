@@ -96,7 +96,9 @@ jobs:
             adb shell pm clear br.com.joaolds.launcher || resultado=1;
             python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/atualizacao_android.py && python3 testes/atalhos_inicio.py && python3 testes/densidade_lista.py && python3 testes/alfabeto_regressao.py && python3 testes/organizar_favoritos.py && python3 testes/organizar_catalogo.py && python3 testes/grupos_favoritos.py && python3 testes/animacoes_ativas.py && python3 testes/busca_favoritos_rolaveis.py || resultado=1;
             python3 testes/catalogo_invalidacao_android.py || resultado=1;
-            bash testes/gerar-fixture-catalogo.sh 50 "$RUNNER_TEMP/catalogo-50.apk" &&
+            bash testes/gerar-fixture-catalogo.sh 50 "$RUNNER_TEMP/catalogo-50.apk" "$RUNNER_TEMP/catalogo-fixture.p12" 1 &&
+            bash testes/gerar-fixture-catalogo.sh 50 "$RUNNER_TEMP/catalogo-50-v2.apk" "$RUNNER_TEMP/catalogo-fixture.p12" 2 &&
+            python3 testes/catalogo_incremental_android.py "$RUNNER_TEMP/catalogo-50.apk" "$RUNNER_TEMP/catalogo-50-v2.apk" || resultado=1;
             adb -e install --no-streaming -t -r "$RUNNER_TEMP/catalogo-50.apk" &&
             adb -e shell cmd package query-activities --brief --components -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | python3 testes/fixture_catalogo.py --validar 50 &&
             adb -e shell am instrument -w -e fixture indice br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture > "$RUNNER_TEMP/indice-resultado.txt" &&
