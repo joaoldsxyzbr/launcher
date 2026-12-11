@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -57,6 +58,8 @@ class Inicio : Activity() {
     private val posIndice = IntArray(2)
     private var segueIndice = false
     private var alturaIndiceNoInicio = 1
+    private var letrasNoInicio = emptyList<String>()
+    private var instanteUltimoToque = 0L
     private var ultimaLetra: String? = null
     private var letrasIndice = emptyList<String>()
     private var xInicial = 0f
@@ -267,6 +270,19 @@ class Inicio : Activity() {
         }, LinearLayout.LayoutParams(-1,0,1f))
     }
 
+    private fun destacarLetra(letra: String?) {
+        val anterior = letrasIndice.indexOfFirst { it == ultimaLetra }
+        (indice.getChildAt(anterior) as? TextView)?.apply {
+            setTextColor(destaque)
+            background = null
+        }
+        val ativa = letrasIndice.indexOfFirst { it == letra }
+        (indice.getChildAt(ativa) as? TextView)?.apply {
+            setTextColor(fundo)
+            background = caixa(destaque, 12)
+        }
+    }
+
     private fun irParaLetra(letra: String) {
         if (tela != Tela.APPS) trocar(Tela.APPS)
         secoes[letra]?.let { lista.setSelectionFromTop(it, 0) }
@@ -276,9 +292,10 @@ class Inicio : Activity() {
         if (evento.actionMasked == MotionEvent.ACTION_DOWN) {
             xInicial = evento.x
             yInicial = evento.y
-            podeBuscar = tela == Tela.INICIO
+            podeBuscar = tela == Tela.INICIO && !lista.canScrollVertically(1)
             ultimaLetra = null
             indice.getLocationInWindow(posIndice)
+            letrasNoInicio = letrasIndice
             alturaIndiceNoInicio = indice.height.coerceAtLeast(1)
             segueIndice = indice.visibility == View.VISIBLE && indice.height > 0 &&
                 letrasIndice.isNotEmpty() &&
@@ -288,16 +305,24 @@ class Inicio : Activity() {
         if (segueIndice) {
             when (evento.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                    val i = ((evento.y - posIndice[1]) * letrasIndice.size / alturaIndiceNoInicio)
-                        .toInt().coerceIn(letrasIndice.indices)
-                    val letra = letrasIndice[i]
+                    val i = ((evento.y - posIndice[1]) * letrasNoInicio.size / alturaIndiceNoInicio)
+                        .toInt().coerceIn(letrasNoInicio.indices)
+                    val letra = letrasNoInicio[i]
                     if (letra != ultimaLetra) {
+                        destacarLetra(letra)
                         ultimaLetra = letra
                         irParaLetra(letra)
+                        val agora = android.os.SystemClock.uptimeMillis()
+                        if (agora - instanteUltimoToque >= 45) {
+                            indice.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            instanteUltimoToque = agora
+                        }
                     }
                 }
             }
-            if (evento.actionMasked == MotionEvent.ACTION_UP || evento.actionMasked == MotionEvent.ACTION_CANCEL) {
+            if (evento.actionMasked == MotionEvent.ACTION_UP || evento.actionMasked == MotionEvent.ACTION_CANCEL ||
+                evento.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                destacarLetra(null)
                 segueIndice = false
             }
             return true
