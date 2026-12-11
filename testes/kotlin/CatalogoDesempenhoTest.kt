@@ -32,7 +32,35 @@ private fun verificarDeltaIcone() {
     check(fila.pedirComponente("alvo") != null)
 }
 
+private fun verificarEventosCoalescidos() {
+    val tipo = runCatching { Class.forName("br.com.joaolds.launcher.MudancasCatalogo") }.getOrNull()
+    check(tipo != null) { "Falta preservar pacotes distintos enquanto uma atualização está em voo" }
+    val eventos = tipo.constructors.single().newInstance()
+    val pacote = tipo.getMethod("marcarPacote", String::class.java)
+    val integral = tipo.getMethod("marcarIntegral")
+    val capturar = tipo.getMethod("fotografar")
+    pacote.invoke(eventos, "b")
+    val antiga = capturar.invoke(eventos)
+    pacote.invoke(eventos, "a")
+    pacote.invoke(eventos, "b")
+    val recente = capturar.invoke(eventos)
+    val lote = recente.javaClass
+    val confirmar = tipo.getMethod("confirmar", lote)
+    val pacotes = lote.getMethod("getPacotes")
+    val ehIntegral = lote.getMethod("getIntegral")
+    check(pacotes.invoke(antiga) == setOf("b"))
+    check(pacotes.invoke(recente) == setOf("b", "a"))
+    confirmar.invoke(eventos, antiga)
+    check(pacotes.invoke(capturar.invoke(eventos)) == setOf("b", "a"))
+    confirmar.invoke(eventos, recente)
+    check(pacotes.invoke(capturar.invoke(eventos)) == emptySet<String>())
+    integral.invoke(eventos)
+    pacote.invoke(eventos, "c")
+    check(ehIntegral.invoke(capturar.invoke(eventos)) == true)
+}
+
 fun main() {
+    verificarEventosCoalescidos()
     verificarSnapshot()
     verificarDeltaIcone()
     val recarga = RecargaCatalogo()
