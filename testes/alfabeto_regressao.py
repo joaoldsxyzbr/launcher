@@ -4,8 +4,10 @@ Importe testar_indice nas verificações do emulador depois de executar a prévi
 O aparelho deve estar na tela inicial do Launcher, sem diálogo aberto.
 """
 import re
+import subprocess
+import time
 
-from previa_android import APP, adb, arvore, deslizar, texto, tocar
+from previa_android import APP, adb, arvore, capturar, centro, deslizar, texto, tocar
 
 
 def letras():
@@ -52,6 +54,15 @@ def testar_indice():
     tocar(texto(lado))
     assert limites(letras()[0])[0] != anterior, "Régua não mudou de lado"
     testar_lado_indice()
+    x, y = centro(letras()[1])
+    # Guarda a prova da letra ampliada enquanto o dedo ainda está na régua.
+    toque = subprocess.Popen(["adb", "shell", "input", "swipe", str(x), str(y),
+                              str(x), str(y), "2500"])
+    try:
+        time.sleep(1.0)
+        capturar("07-letra-ampliada.png")
+    finally:
+        assert toque.wait(timeout=8) == 0, "Não foi possível manter o toque na régua"
     print("Limites reais da régua conferidos nos dois lados.", flush=True)
 
 
