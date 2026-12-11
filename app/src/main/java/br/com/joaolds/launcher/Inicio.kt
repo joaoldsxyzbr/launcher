@@ -47,7 +47,8 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 class Inicio : Activity() {
-    private data class App(val nome: String, val componente: ComponentName, val icone: Drawable?) {
+    private data class App(val nomeOriginal: String, val componente: ComponentName, val icone: Drawable?, val apelido: String? = null) {
+        val nome = apelido ?: nomeOriginal
         val chave = componente.flattenToShortString()
         val nomeBusca = Busca.nome(nome)
         val letra = Busca.grupo(nome)
@@ -67,6 +68,7 @@ class Inicio : Activity() {
     private val atalhosFavoritos by lazy { AtalhosFavoritos(this, io) }
     private val relogio = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
+    private val catalogoLocal by lazy { CatalogoLocal(prefs) }
     private val organizarFavoritos by lazy { OrganizarFavoritos(this) }
     private lateinit var raiz: LinearLayout
     private lateinit var cabecalho: LinearLayout
@@ -95,6 +97,7 @@ class Inicio : Activity() {
     private var campo: EditText? = null
     private var tela = Tela.INICIO
     private var apps = emptyList<App>()
+    private var appsInstalados = emptyList<App>()
     private var carregando = true
     private var catalogoMonitorado = false
     private val monitorCatalogo = object : LauncherApps.Callback() {
@@ -226,10 +229,24 @@ class Inicio : Activity() {
             runOnUiThread {
                 if (chamada != geracao || isDestroyed) return@runOnUiThread
                 carregando = false
-                resultado.onSuccess { apps = it }
-                atualizarLinhas()
+                resultado.onSuccess { appsInstalados = it }
+                aplicarCatalogoLocal()
             }
         }
+    }
+
+    private fun aplicarCatalogoLocal() {
+        val idioma = Collator.getInstance(pt)
+        val ocultos = catalogoLocal.ocultos()
+        apps = appsInstalados.asSequence().filterNot { it.chave in ocultos }
+            .map { app ->
+                val apelido = catalogoLocal.apelido(app.chave)
+                if (apelido == null) app else app.copy(apelido = apelido)
+            }
+            .sortedWith(compareBy<App> { it.letra == "#" }
+                .thenComparator { a, b -> idioma.compare(a.nome,b.nome) }.thenBy { it.chave })
+            .toList()
+        atualizarLinhas()
     }
 
     private fun trocar(nova: Tela) {
@@ -400,7 +417,9 @@ class Inicio : Activity() {
                 else listOf(Linha(titulo = "SUGESTÕES")) + sugestoes.map { Linha(app = it) }
             }
             else -> {
-                Busca.ordenar(apps, consulta) { it.nomeBusca }
+                val peloNomeVisivel = Busca.ordenar(apps, consulta) { it.nomeBusca }
+                val peloNomeOriginal = apps.filter { it.apelido != null && Busca.bate(it.nomeOriginal, consulta) }
+                (peloNomeVisivel + peloNomeOriginal).distinctBy { it.chave }
                     .map { Linha(app = it) }
                     .ifEmpty { listOf(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true)) }
             }
@@ -670,9 +689,14 @@ class Inicio : Activity() {
             acoes["Remover dos favoritos"] = { atual.filterNot { it == app.chave } }
         }
         val opcoes = acoes.keys.toMutableList()
+        opcoes.addAll(listOf("Renomear no launcher", "Ocultar do launcher"))
         if (ehFavoritoNaTela(app)) opcoes.add("Ações rápidas")
         if (buscaEstaVazia() && app.chave in ordem("recentes")) opcoes.add("Ocultar da busca vazia")
         AlertDialog.Builder(this).setTitle(app.nome).setItems(opcoes.toTypedArray()) { _, opcao ->
+            when (opcoes[opcao]) {
+                "Renomear no launcher" -> { renomearApp(app); return@setItems }
+                "Ocultar do launcher" -> { confirmarOcultacao(app); return@setItems }
+            }
             if (opcoes[opcao] == "Ocultar da busca vazia") {
                 ocultarSugestao(app.chave)
                 return@setItems
@@ -682,10 +706,64 @@ class Inicio : Activity() {
                 lista.postDelayed({ mostrarAtalhosFavorito(app) }, 150L)
                 return@setItems
             }
-            val novos = acoes.values.elementAt(opcao).invoke()
+            val novos = acoes.getValue(opcoes[opcao]).invoke()
             prefs.edit().putString("favoritos",novos.joinToString("\n")).apply()
             atualizarLinhas()
         }.show()
+    }
+
+    private fun renomearApp(app: App) {
+        val entrada = EditText(this).apply {
+            hint = app.nomeOriginal
+            contentDescription = "Apelido do aplicativo"
+            setSingleLine(true)
+            setText(app.apelido.orEmpty())
+            selectAll()
+        }
+        val dialogo = AlertDialog.Builder(this).setTitle("Renomear no launcher")
+            .setMessage("O nome do aplicativo no Android não muda.")
+            .setView(FrameLayout(this).apply {
+                setPadding(dp(24), 0, dp(24), 0)
+                addView(entrada, FrameLayout.LayoutParams(-1, -2))
+            })
+            .setPositiveButton("Salvar", null).setNegativeButton("Cancelar", null)
+        if (app.apelido != null) dialogo.setNeutralButton("Remover apelido") { _, _ ->
+            catalogoLocal.removerApelido(app.chave)
+            aplicarCatalogoLocal()
+        }
+        val janela = dialogo.create()
+        janela.show()
+        janela.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (!catalogoLocal.salvarApelido(app.chave, entrada.text.toString())) {
+                entrada.error = CatalogoLocal.ERRO_APELIDO
+                return@setOnClickListener
+            }
+            aplicarCatalogoLocal()
+            janela.dismiss()
+        }
+    }
+
+    private fun confirmarOcultacao(app: App) {
+        AlertDialog.Builder(this).setTitle("Ocultar ${app.nome}?")
+            .setMessage("O app sai da lista, dos favoritos visíveis e da busca. Não é desinstalado; em Apps ocultos você pode restaurá-lo.")
+            .setPositiveButton("Ocultar") { _, _ ->
+                catalogoLocal.alterarVisibilidade(app.chave, true)
+                aplicarCatalogoLocal()
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun mostrarAppsOcultos() {
+        val ids = catalogoLocal.ocultos()
+        val ocultos = appsInstalados.filter { it.chave in ids }
+        val dialogo = AlertDialog.Builder(this).setTitle("Apps ocultos")
+            .setNegativeButton("Fechar", null)
+        if (ocultos.isEmpty()) dialogo.setMessage("Nenhum aplicativo instalado está oculto.")
+        else dialogo.setItems(ocultos.map { catalogoLocal.apelido(it.chave) ?: it.nomeOriginal }.toTypedArray()) { _, posicao ->
+            catalogoLocal.alterarVisibilidade(ocultos[posicao].chave, false)
+            aplicarCatalogoLocal()
+        }
+        dialogo.show()
     }
 
     private fun abrir(app: App) {
@@ -718,6 +796,7 @@ class Inicio : Activity() {
                     .setPositiveButton("Fechar", null).show()
             },
             "Densidade da lista" to { escolherDensidade() },
+            "Apps ocultos" to { mostrarAppsOcultos() },
             "Editar favoritos" to { editarFavoritosEmLote() }
         )
         if (buscaEstaVazia() && sugestoesOcultas().isNotEmpty()) {
