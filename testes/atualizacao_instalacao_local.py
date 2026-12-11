@@ -43,7 +43,11 @@ def executar():
         tocar(instalar)
         for _ in range(30):
             if versao(2):
-                print("AVD: v1 → v2 instalada somente após confirmar no instalador do Android.")
+                adb("shell", "am", "start", "-W", "-n", APP)
+                encontrar(lambda n: n.get("package") == PACOTE and
+                          n.get("text") in {"PARA COMEÇAR", "FAVORITOS"}, "home da v2")
+                capturar("atualizacao-local-v2-iniciada.png")
+                print("AVD: v1 → v2 instalada somente após confirmar no instalador do Android; v2 abriu a home.")
                 return
             time.sleep(1)
         raise AssertionError("O Android não instalou a v2")
