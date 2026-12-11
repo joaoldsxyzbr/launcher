@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   previa:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Confere favoritos ordenados e busca otimizada'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Valida favoritos e aumenta espaco de dados do Android 17'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -69,6 +69,7 @@ jobs:
           api-level: ${{ steps.imagem.outputs.api }}
           system-image-api-level: ${{ steps.imagem.outputs.imagem }}
           ram-size: ${{ steps.imagem.outputs.ram }}
+          disk-size: 8192M
           target: google_apis
           arch: x86_64
           profile: pixel_6
