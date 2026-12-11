@@ -12,18 +12,11 @@ jobs:
   comparacao:
     runs-on: ubuntu-24.04
     timeout-minutes: 28
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - versao: base
-            ref: d162bb0433b887cd95f33c81978270029dca4f9c
-          - versao: catalogo
-            ref: 83a3e7a68bc2bcae069205453489d37af2f6e0df
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.ref }}
+          ref: 83a3e7a68bc2bcae069205453489d37af2f6e0df
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -31,7 +24,70 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle --no-daemon :app:assembleDebug
+      - name: Compilar os dois APKs sem mudar o app
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/catalogo-base" d162bb0433b887cd95f33c81978270029dca4f9c
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          (cd "$RUNNER_TEMP/catalogo-base" && gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest)
+      - name: Preparar provas e fixtures
+        run: |
+          python3 -m venv "$RUNNER_TEMP/launcher-png"
+          "$RUNNER_TEMP/launcher-png/bin/python" -m pip install --disable-pip-version-check Pillow==12.2.0
+          cat > "$RUNNER_TEMP/comparar-painel.py" <<'PY'
+          import itertools
+          import previa_android as teste
+          tentativas = itertools.count(1)
+          original = teste.encontrar
+
+          def dump_em_falha(criterio, etapa, *args, **kwargs):
+              try:
+                  return original(criterio, etapa, *args, **kwargs)
+              except AssertionError:
+                  if etapa == "painel nativo de notificações":
+                      nome = f"painel-falha-{next(tentativas)}"
+                      teste.capturar(f"{nome}.png")
+                      dados = teste.adb("shell", "cat", teste.DUMP)
+                      (teste.CAPTURAS / f"{nome}.xml").write_bytes(dados)
+                      janela = teste.adb("shell", "dumpsys", "window", "windows")
+                      (teste.CAPTURAS / f"{nome}.txt").write_bytes(janela)
+                      diagnostico = janela.decode(errors="replace").splitlines()
+                      for linha in diagnostico:
+                          if any(rotulo in linha for rotulo in ("mCurrentFocus=", "mFocusedApp=", "NotificationShade")):
+                              print(linha.strip(), flush=True)
+                  raise
+
+          teste.encontrar = dump_em_falha
+          teste.executar()
+          PY
+          cat > "$RUNNER_TEMP/comparar-painel.sh" <<'SH'
+          #!/bin/bash
+          candidato="$PWD"
+          original=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1 | tr -d '\r')
+          erro=0
+          for versao in base candidato; do
+            echo "=== $versao no mesmo emulador ==="
+            if test "$versao" = base; then cd "$RUNNER_TEMP/catalogo-base"; else cd "$candidato"; fi
+            mkdir -p capturas
+            adb shell cmd statusbar collapse
+            if [[ "$original" == */* ]]; then adb shell cmd package set-home-activity --user 0 "$original"; fi
+            adb shell am force-stop br.com.joaolds.launcher
+            if adb shell pm path br.com.joaolds.launcher | grep -q '^package:'; then
+              adb shell pm clear br.com.joaolds.launcher || erro=1
+            fi
+            "$RUNNER_TEMP/launcher-png/bin/python" testes/papel_de_parede_android.py || erro=1
+            adb shell pm clear br.com.joaolds.launcher || erro=1
+            adb shell wm size
+            adb shell wm density
+            PYTHONPATH="$PWD/testes" python3 "$RUNNER_TEMP/comparar-painel.py"
+            resultado=$?
+            echo "Resultado de previa_android.py ($versao): $resultado"
+            if test "$resultado" != 0; then erro=1; fi
+            adb logcat -d -t 300 > capturas/logcat-pos-teste.txt
+            mkdir -p "$candidato/diagnosticos/$versao"
+            cp -a capturas/. "$candidato/diagnosticos/$versao/"
+          done
+          exit "$erro"
+          SH
       - name: Permitir aceleração KVM
         run: |
           test -c /dev/kvm
@@ -39,7 +95,7 @@ jobs:
             sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Reproduzir abertura do painel com os mesmos passos
+      - name: Reproduzir abertura do painel em ambas as versões no mesmo AVD
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -51,18 +107,10 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: >-
-            mkdir -p capturas;
-            adb shell wm size;
-            adb shell wm density;
-            python3 testes/previa_android.py;
-            resultado=$?;
-            adb shell dumpsys window windows > capturas/janelas-pos-teste.txt;
-            adb logcat -d -t 300 > capturas/logcat-pos-teste.txt;
-            exit "$resultado"
+          script: bash "$RUNNER_TEMP/comparar-painel.sh"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: diagnostico-notificacoes-${{ matrix.versao }}
-          path: capturas/
+          name: diagnostico-notificacoes-mesmo-avd
+          path: diagnosticos/
           retention-days: 7
