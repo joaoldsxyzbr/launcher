@@ -148,7 +148,7 @@ internal class TelaConfiguracoes(
     private fun linha(item: Item): View {
         val linha = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(56)
+            minimumHeight = dp(56)
             setPadding(dp(6), dp(12), dp(4), dp(12))
         }
         val titulo = rotulo("", 17, principal)
