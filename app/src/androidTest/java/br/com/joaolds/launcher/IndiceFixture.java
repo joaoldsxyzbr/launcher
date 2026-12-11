@@ -1,0 +1,132 @@
+package br.com.joaolds.launcher;
+
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+import java.lang.reflect.Field;
+
+/** Exercita os eventos reais da Activity, sem relógio/limites de latência no AVD. */
+final class IndiceFixture {
+    private static <T> T campo(Inicio inicio, String nome, Class<T> tipo) {
+        try {
+            Field campo = Inicio.class.getDeclaredField(nome);
+            campo.setAccessible(true);
+            return tipo.cast(campo.get(inicio));
+        } catch (ReflectiveOperationException erro) {
+            throw new AssertionError("Fixture desatualizada: " + nome, erro);
+        }
+    }
+
+    private static void exigir(boolean condicao, String mensagem) {
+        if (!condicao) throw new AssertionError(mensagem);
+    }
+
+    private static float[] centro(LinearLayout indice, String letra) {
+        for (int i = 0; i < indice.getChildCount(); i++) {
+            TextView celula = (TextView) indice.getChildAt(i);
+            if (!letra.contentEquals(celula.getText())) continue;
+            int[] xy = new int[2];
+            celula.getLocationInWindow(xy);
+            return new float[] {xy[0] + celula.getWidth() / 2f, xy[1] + celula.getHeight() / 2f};
+        }
+        throw new AssertionError("Falta a letra " + letra);
+    }
+
+    private static void tocar(Inicio inicio, long desde, int acao, float[] xy) {
+        MotionEvent e = MotionEvent.obtain(desde, SystemClock.uptimeMillis(), acao, xy[0], xy[1], 0);
+        try { exigir(inicio.dispatchTouchEvent(e), "Evento não consumido: " + acao); }
+        finally { e.recycle(); }
+    }
+
+    private static void segundoDedo(Inicio inicio, long desde, float[] xy) {
+        MotionEvent.PointerProperties[] props = {new MotionEvent.PointerProperties(), new MotionEvent.PointerProperties()};
+        MotionEvent.PointerCoords[] pontos = {new MotionEvent.PointerCoords(), new MotionEvent.PointerCoords()};
+        for (int i = 0; i < 2; i++) {
+            props[i].id = i;
+            props[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            pontos[i].x = xy[0] - i;
+            pontos[i].y = xy[1] + i;
+            pontos[i].pressure = pontos[i].size = 1;
+        }
+        MotionEvent e = MotionEvent.obtain(desde, SystemClock.uptimeMillis(),
+                MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                2, props, pontos, 0, 0, 1, 1, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0);
+        try { exigir(inicio.dispatchTouchEvent(e), "Segundo dedo não consumido"); }
+        finally { e.recycle(); }
+    }
+
+    private static void verificarLista(Inicio inicio, String letra) {
+        exigir("APPS".equals(campo(inicio, "tela", Object.class).toString()), "Lista não está em APPS");
+        exigir(inicio.hasWindowFocus(), "Activity perdeu foco");
+        ListView lista = campo(inicio, "lista", ListView.class);
+        View primeiro = lista.getChildAt(0);
+        exigir(primeiro instanceof TextView && letra.contentEquals(((TextView) primeiro).getText()),
+                "Primeiro cabeçalho real não é " + letra + ": "
+                + (primeiro instanceof TextView ? ((TextView) primeiro).getText() : "linha sem cabeçalho"));
+        exigir(lista.getAdapter().isEnabled(lista.getFirstVisiblePosition() + 1),
+                "Linha após o cabeçalho não interativa");
+    }
+
+    private static void aguardar(Instrumentation instrumento, java.util.function.BooleanSupplier condicao) {
+        long limite = SystemClock.uptimeMillis() + 12000;
+        java.util.concurrent.atomic.AtomicBoolean pronta = new java.util.concurrent.atomic.AtomicBoolean();
+        do {
+            instrumento.waitForIdleSync();
+            instrumento.runOnMainSync(() -> pronta.set(condicao.getAsBoolean()));
+            if (pronta.get()) return;
+            SystemClock.sleep(40);
+        } while (SystemClock.uptimeMillis() < limite);
+        throw new AssertionError("Fixture, layout ou foco não apareceu no AVD");
+    }
+
+    static void verificar(Instrumentation instrumento) {
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName("br.com.joaolds.launcher", "br.com.joaolds.launcher.Inicio")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Inicio inicio = (Inicio) instrumento.startActivitySync(intent);
+        try {
+            for (String caso : new String[] {"toque", "rapido", "dois_dedos", "cancelado"}) {
+                aguardar(instrumento, () -> {
+                    LinearLayout indice = campo(inicio, "indice", LinearLayout.class);
+                    return inicio.hasWindowFocus() && indice.getHeight() > 0
+                            && ((java.util.List<?>) campo(inicio, "letrasIndice", java.util.List.class)).containsAll(java.util.Arrays.asList("D", "F"));
+                });
+                instrumento.runOnMainSync(() -> {
+                    LinearLayout indice = campo(inicio, "indice", LinearLayout.class);
+                    TextView bolha = campo(inicio, "letraAmpliada", TextView.class);
+                    float[] d = centro(indice, "D"), f = centro(indice, "F");
+                    long desde = SystemClock.uptimeMillis();
+                    tocar(inicio, desde, MotionEvent.ACTION_DOWN, d);
+                    exigir(bolha.getVisibility() == View.VISIBLE && "D".contentEquals(bolha.getText()), "Bolha D ausente");
+                    if (caso.equals("rapido")) {
+                        // DOWN e MOVE na mesma passagem da UI: o ListView ainda não relayoutou.
+                        tocar(inicio, desde, MotionEvent.ACTION_MOVE, f);
+                        exigir("F".contentEquals(bolha.getText()), "Bolha F ausente após D → F");
+                        tocar(inicio, desde, MotionEvent.ACTION_UP, f);
+                    } else if (caso.equals("dois_dedos")) {
+                        segundoDedo(inicio, desde, f);
+                        exigir(bolha.getVisibility() != View.VISIBLE, "Segundo dedo deixou a bolha ativa");
+                        tocar(inicio, desde, MotionEvent.ACTION_MOVE, f);
+                        tocar(inicio, desde, MotionEvent.ACTION_UP, f);
+                    } else if (caso.equals("cancelado")) {
+                        tocar(inicio, desde, MotionEvent.ACTION_CANCEL, d);
+                    } else {
+                        tocar(inicio, desde, MotionEvent.ACTION_UP, d);
+                    }
+                    exigir(bolha.getVisibility() != View.VISIBLE, "Bolha sobrevivente ao fim do gesto: " + caso);
+                });
+                aguardar(instrumento, () -> campo(inicio, "letraAposLayout", Object.class) == null
+                        && !campo(inicio, "lista", ListView.class).isLayoutRequested());
+                instrumento.runOnMainSync(() -> verificarLista(inicio, caso.equals("rapido") ? "F" : "D"));
+                instrumento.runOnMainSync(inicio::onBackPressed);
+            }
+        } finally {
+            instrumento.runOnMainSync(inicio::finish);
+        }
+    }
+}

@@ -11,15 +11,29 @@ import android.os.Bundle;
 
 /** Usado somente no APK de teste instalado no AVD descartável. */
 public final class WallpaperFixture extends Instrumentation {
+    private boolean testarIndice;
+
     @Override
     public void onCreate(Bundle args) {
         super.onCreate(args);
+        testarIndice = args != null && "indice".equals(args.getString("fixture"));
         start();
     }
 
     @Override
     public void onStart() {
         final Bundle status = new Bundle();
+        if (testarIndice) {
+            try {
+                IndiceFixture.verificar(this);
+                status.putString("fixture", "INDICE_FIXTURE_OK");
+                finish(Activity.RESULT_OK, status);
+            } catch (AssertionError | RuntimeException erro) {
+                status.putString("erro", android.util.Log.getStackTraceString(erro));
+                finish(Activity.RESULT_CANCELED, status);
+            }
+            return;
+        }
         final UiAutomation automation = getUiAutomation();
         final Bitmap imagem = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
         imagem.eraseColor(Color.rgb(220, 155, 95));
