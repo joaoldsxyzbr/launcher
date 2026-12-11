@@ -19,7 +19,7 @@ def menu():
     return encontrar(lambda no: no.get("content-desc") == "Configurações", "menu do launcher")
 
 
-def testar(ativo):
+def testar(ativo, checar_fallback=True):
     assert adb("shell", "getprop", "ro.kernel.qemu").decode().strip() == "1", "Use só um emulador de teste"
     habilitados = adb("shell", "settings", "get", "secure", "enabled_accessibility_services").decode().strip()
     presentes = {nome.replace("br.com.joaolds.launcher/br.com.joaolds.launcher.",
@@ -46,11 +46,12 @@ def testar(ativo):
         menu()
     else:
         assert not any(eh_painel(no.attrib) for no in arvore().iter("node")), "Gesto ativado sem consentimento"
-        menu()
-        deslizar(x, 10, x, altura * 2 // 3)
-        encontrar(eh_painel, "painel nativo pela barra do Android", segundos=12)
-        voltar()
-        menu()
+        if checar_fallback:
+            menu()
+            deslizar(x, 10, x, altura * 2 // 3)
+            encontrar(eh_painel, "painel nativo pela barra do Android", segundos=12)
+            voltar()
+            menu()
     print("Estado do gesto, aviso e abertura do painel conferidos.")
 
 
@@ -78,7 +79,7 @@ def configurar_no_emulador():
     tocar(menu())
     tocar(encontrar(lambda no: no.get("text") == "Gesto de notificações", "opção do gesto"))
     tocar(encontrar(lambda no: no.get("resource-id") == "android:id/button3", "desligar o gesto"))
-    testar(False)
+    testar(False, checar_fallback=False)
 
 
 if __name__ == "__main__":
@@ -87,7 +88,14 @@ if __name__ == "__main__":
     parser.add_argument("--simular-opt-in-no-emulador", action="store_true")
     args = parser.parse_args()
     if args.simular_opt_in_no_emulador:
-        testar(False)
-        configurar_no_emulador()
+        # previa_android.py já testa a barra nativa nesse emulador.
+        # Aqui medimos só estado desligado e abertura dentro do Launcher.
+        try:
+            testar(False, checar_fallback=False)
+            configurar_no_emulador()
+        except Exception:
+            print([(n.get("text"), n.get("resource-id")) for n in arvore().iter("node")], flush=True)
+            capturar("diagnostico-consentimento.png")
+            raise
     else:
         testar(args.ativado_manualmente)
