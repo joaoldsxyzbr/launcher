@@ -67,6 +67,7 @@ class Inicio : Activity() {
     private val atalhosFavoritos by lazy { AtalhosFavoritos(this, io) }
     private val relogio = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
+    private val organizarFavoritos by lazy { OrganizarFavoritos(this) }
     private lateinit var raiz: LinearLayout
     private lateinit var cabecalho: LinearLayout
     private lateinit var lista: ListView
@@ -392,7 +393,9 @@ class Inicio : Activity() {
             }
             consulta.isBlank() -> {
                 val recentes = ordem("recentes").mapNotNull(porId::get)
-                val sugestoes = (recentes + favoritos + apps.take(5)).distinctBy { it.chave }.take(5)
+                val ocultas = sugestoesOcultas()
+                val sugestoes = (recentes.asSequence() + favoritos.asSequence() + apps.asSequence())
+                    .filter { it.chave !in ocultas }.distinctBy { it.chave }.take(5).toList()
                 if (sugestoes.isEmpty()) listOf(Linha(titulo = "Digite para encontrar um aplicativo.",aviso = true))
                 else listOf(Linha(titulo = "SUGESTÕES")) + sugestoes.map { Linha(app = it) }
             }
@@ -623,6 +626,34 @@ class Inicio : Activity() {
         )
     }
 
+    private fun buscaEstaVazia() = tela == Tela.BUSCA && campo?.text.isNullOrBlank()
+
+    private fun sugestoesOcultas(): Set<String> =
+        prefs.getStringSet("sugestoes_ocultas", null).orEmpty()
+
+    private fun ocultarSugestao(chave: String) {
+        prefs.edit().putStringSet("sugestoes_ocultas", sugestoesOcultas() + chave).apply()
+        atualizarLinhas()
+    }
+
+    private fun editarFavoritosEmLote() {
+        organizarFavoritos.editar(apps.map { EntradaOrganizacao(it.chave, it.nome) }, ordem("favoritos")) { novas ->
+            prefs.edit().putString("favoritos", novas.joinToString("\n")).apply()
+            atualizarLinhas()
+        }
+    }
+
+    private fun restaurarSugestoes() {
+        val ocultas = sugestoesOcultas()
+        val nomes = apps.associate { it.chave to it.nome }
+        val entradas = ocultas.map { EntradaOrganizacao(it, nomes[it] ?: it.substringBefore('/')) }
+            .sortedWith(compareBy({ Busca.chave(it.nome) }, { it.id }))
+        organizarFavoritos.restaurar(entradas) { restauradas ->
+            prefs.edit().putStringSet("sugestoes_ocultas", sugestoesOcultas() - restauradas).apply()
+            atualizarLinhas()
+        }
+    }
+
     private fun alterarFavorito(app: App) {
         val atual = ordem("favoritos")
         val posicao = atual.indexOf(app.chave)
@@ -640,7 +671,12 @@ class Inicio : Activity() {
         }
         val opcoes = acoes.keys.toMutableList()
         if (ehFavoritoNaTela(app)) opcoes.add("Ações rápidas")
+        if (buscaEstaVazia() && app.chave in ordem("recentes")) opcoes.add("Ocultar da busca vazia")
         AlertDialog.Builder(this).setTitle(app.nome).setItems(opcoes.toTypedArray()) { _, opcao ->
+            if (opcoes[opcao] == "Ocultar da busca vazia") {
+                ocultarSugestao(app.chave)
+                return@setItems
+            }
             if (opcoes[opcao] == "Ações rápidas") {
                 // Aguarda o fechamento do menu para que a janela volte a receber foco.
                 lista.postDelayed({ mostrarAtalhosFavorito(app) }, 150L)
@@ -670,27 +706,38 @@ class Inicio : Activity() {
 
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
-        AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia","Densidade da lista")) { _, qual ->
-                if (qual == 0) trocar(Tela.APPS)
-                else if (qual == 1) trocar(Tela.BUSCA)
-                else if (qual == 2) inverterIndice()
-                else if (qual == 3) {
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        val papeis = getSystemService(RoleManager::class.java)
-                        if (papeis.isRoleAvailable(RoleManager.ROLE_HOME) && !papeis.isRoleHeld(RoleManager.ROLE_HOME)) {
-                            @Suppress("DEPRECATION")
-                            startActivityForResult(papeis.createRequestRoleIntent(RoleManager.ROLE_HOME),1)
-                            return@setItems
-                        }
-                    }
-                    startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-                } else if (qual == 4) mostrarGestos()
-                else if (qual == 6) escolherDensidade()
-                else AlertDialog.Builder(this).setTitle("Prévia 0.1")
+        val acoes = linkedMapOf<String, () -> Unit>(
+            "Todos os apps" to { trocar(Tela.APPS) },
+            "Pesquisar aplicativos" to { trocar(Tela.BUSCA) },
+            lado to { inverterIndice() },
+            "Escolher tela inicial padrão" to { escolherTelaInicial() },
+            "Como usar os gestos" to { mostrarGestos() },
+            "Sobre esta prévia" to {
+                AlertDialog.Builder(this).setTitle("Prévia 0.1")
                     .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
-                    .setPositiveButton("Fechar",null).show()
-            }.show()
+                    .setPositiveButton("Fechar", null).show()
+            },
+            "Densidade da lista" to { escolherDensidade() },
+            "Editar favoritos" to { editarFavoritosEmLote() }
+        )
+        if (buscaEstaVazia() && sugestoesOcultas().isNotEmpty()) {
+            acoes["Restaurar sugestões ocultas"] = { restaurarSugestoes() }
+        }
+        AlertDialog.Builder(this).setTitle("Configurações")
+            .setItems(acoes.keys.toTypedArray()) { _, indice -> acoes.values.elementAt(indice)() }
+            .show()
+    }
+
+    private fun escolherTelaInicial() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val papeis = getSystemService(RoleManager::class.java)
+            if (papeis.isRoleAvailable(RoleManager.ROLE_HOME) && !papeis.isRoleHeld(RoleManager.ROLE_HOME)) {
+                @Suppress("DEPRECATION")
+                startActivityForResult(papeis.createRequestRoleIntent(RoleManager.ROLE_HOME), 1)
+                return
+            }
+        }
+        startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
     }
 
     private fun escolherDensidade() {
