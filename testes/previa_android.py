@@ -21,8 +21,8 @@ def arvore():
     return ET.fromstring(xml)
 
 
-def encontrar(testar, etapa):
-    prazo = time.monotonic() + 30
+def encontrar(testar, etapa, segundos=30):
+    prazo = time.monotonic() + segundos
     while time.monotonic() < prazo:
         for no in arvore().iter("node"):
             if testar(no.attrib):
@@ -172,12 +172,20 @@ def executar(apenas_abertura=False):
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     texto("FAVORITOS")
     aguardar_janela(lambda janela: APP.split("/")[0] in janela, "Launcher não voltou ao pressionar Início")
-    deslizar(largura // 2, 8, largura // 2, altura // 2)
-    encontrar(lambda no: no.get("package") == "com.android.systemui"
-               and no.get("resource-id", "").split("/")[-1] in {
-                   "notification_panel", "notification_stack_scroller", "quick_settings_panel",
-                   "quick_qs_panel", "notification_container_parent"
-               }, "painel nativo de notificações")
+    def verificar_painel():
+        encontrar(lambda no: no.get("package") == "com.android.systemui"
+                   and no.get("resource-id", "").split("/")[-1] in {
+                       "notification_panel", "notification_stack_scroller", "quick_settings_panel",
+                       "quick_qs_panel", "notification_container_parent"
+                   }, "painel nativo de notificações", segundos=7)
+    time.sleep(1)
+    deslizar(largura // 2, 24, largura // 2, altura // 2)
+    try:
+        verificar_painel()
+    except AssertionError:
+        # UI do sistema pode consumir o primeiro gesto logo após trocar de app.
+        deslizar(largura // 2, 10, largura // 2, altura * 2 // 3, 550)
+        verificar_painel()
     capturar("04-notificacoes-android.png")
     voltar()
     texto("FAVORITOS")
