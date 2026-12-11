@@ -26,7 +26,7 @@ internal object FundoLauncher {
             camada.setBackgroundColor(fundo)
             janela.clearFlags(flag)
             janela.setBackgroundDrawable(ColorDrawable(fundo))
-            janela.setFormat(PixelFormat.UNKNOWN)
+            janela.setFormat(PixelFormat.OPAQUE)
         }
     }
 }

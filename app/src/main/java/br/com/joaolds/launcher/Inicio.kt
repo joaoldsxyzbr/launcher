@@ -1031,7 +1031,8 @@ class Inicio : Activity() {
     private fun alternarPapelDeParede() {
         val atual = prefs.getBoolean("mostrar_papel_de_parede", false)
         prefs.edit().putBoolean("mostrar_papel_de_parede", !atual).apply()
-        atualizarFundoDoLauncher()
+        // Reabre a superfície: algumas composições do Android não trocam o fundo em uma janela já exibida.
+        recreate()
     }
 
     private fun opcoes() {

@@ -25,7 +25,7 @@ def amostra():
     assert formato in (1, 2, 3), formato  # RGBA_8888, RGBX_8888 ou RGB_888.
     passo = 3 if formato == 3 else 4
     inicio = len(dados) - largura * altura * passo
-    assert inicio in (12, 16), inicio
+    assert inicio in (12, 16), f"Captura ADB incompleta: {largura}x{altura}, formato {formato}, {len(dados)} bytes"
     return [tuple(dados[pos:pos + 3]) for pos in (
         inicio + (altura * py // 100 * largura + largura * px // 100) * passo
         for py in (73, 78, 83, 88) for px in (46, 54, 62, 70)
@@ -37,8 +37,13 @@ def executar():
         return
     CAPTURAS.mkdir(exist_ok=True)
     instalar()
+    # A imagem do Pixel pode deixar um ANR do launcher padrão sobre a nossa janela.
+    antigo = adb("shell", "cmd", "package", "resolve-activity", "--brief",
+                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
     perfil = adb("shell", "cmd", "package", "set-home-activity", "--user", "0", APP)
     assert b"Success" in perfil, perfil
+    if b"com.google.android.apps.nexuslauncher/" in antigo:
+        adb("shell", "am", "force-stop", "com.google.android.apps.nexuslauncher")
     reiniciar()
     base = amostra()
     menu()
@@ -59,8 +64,8 @@ def executar():
                 for linha in dados.splitlines():
                     if "mostrar_papel_de_parede" in linha:
                         print(linha.strip(), flush=True)
-        for linha in adb("shell", "dumpsys", "window", "windows").decode(errors="replace").splitlines():
-            if any(s in linha for s in ("Wallpaper", "wallpaper", "fl=SHOW_WALLPAPER", "mCurrentFocus")):
+        for linha in adb("shell", "dumpsys", "window", APP.split("/")[0]).decode(errors="replace").splitlines():
+            if any(s in linha for s in ("Wallpaper", "wallpaper", "SHOW_WALLPAPER", "mCurrentFocus", "mAttrs", "mHasSurface", "TRANSLUCENT", "mSurfaceShown")):
                 print(linha.strip(), flush=True)
         for linha in adb("shell", "dumpsys", "wallpaper").decode(errors="replace").splitlines():
             if any(s in linha.lower() for s in ("wallpaper component", "wallpaper file", "wallpaper id", "wallpaper target", "mwallpapertarget")):

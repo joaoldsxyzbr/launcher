@@ -1,6 +1,9 @@
 <resources>
     <style name="TemaLauncher" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/launcher_fundo</item>
+        <!-- Deixa o compositor preparar a superfície para o wallpaper desde a criação.
+             O código do modo grafite desliga a camada e desenha fundo opaco. -->
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:statusBarColor">@color/launcher_fundo</item>
         <item name="android:navigationBarColor">@color/launcher_fundo</item>
         <item name="android:colorAccent">@color/launcher_destaque</item>
