@@ -126,7 +126,7 @@ def executar(apenas_abertura=False):
                if len(n.get("text", "")) == 1 and not n.get("content-desc")]
     assert titulos and titulos[0] == alvo, f"Lista não saltou para {alvo}: {titulos}"
     capturar("02-apps-instalados.png")
-    voltar()
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
     texto("PARA COMEÇAR")
     raiz = next(arvore().iter("node"))
     _, _, largura, altura = map(int, re.findall(r"\d+", raiz.attrib["bounds"]))
