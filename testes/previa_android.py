@@ -48,7 +48,10 @@ def capturar(nome):
 def executar():
     CAPTURAS.mkdir(exist_ok=True)
     adb("install", "-t", "-r", "app/build/outputs/apk/debug/app-debug.apk")
-    adb("shell", "am", "start", "-W", "-n", APP)
+    inicio = adb("shell", "am", "start", "-W", "-n", APP).decode(errors="replace")
+    print(inicio, flush=True)
+    if "Error:" in inicio or "Exception" in inicio:
+        raise AssertionError(inicio)
     texto("PARA COMEÇAR")
     capturar("01-tela-inicial.png")
     tocar(texto("Apps"))
@@ -73,4 +76,22 @@ def executar():
 
 
 if __name__ == "__main__":
-    executar()
+    try:
+        executar()
+    except Exception:
+        try:
+            capturar("diagnostico-tela-ao-falhar.png")
+            for comando in [
+                ("shell", "dumpsys", "activity", "activities"),
+                ("logcat", "-b", "crash", "-d", "-t", "100"),
+            ]:
+                saida = adb(*comando).decode(errors="replace")
+                if comando[0] == "shell":
+                    saida = "\n".join(linha for linha in saida.splitlines()
+                                      if "ResumedActivity" in linha or "topResumed" in linha)
+                print(saida, flush=True)
+            print([no.attrib.get("text") for no in arvore().iter("node")
+                   if no.attrib.get("text")], flush=True)
+        except Exception as erro:
+            print(f"Diagnóstico incompleto: {erro}", flush=True)
+        raise
