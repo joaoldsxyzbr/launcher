@@ -360,6 +360,13 @@ class Inicio : Activity() {
     private fun atualizarIndice() {
         val mostrar = tela != Tela.BUSCA && apps.isNotEmpty()
         indice.visibility = if (mostrar) View.VISIBLE else View.GONE
+        // A data e o relógio não devem entrar na régua, sobretudo com fonte ampliada.
+        val cabecalhoInicio = dp(if (mostrar && indiceEsquerdo) 60 else 24)
+        val cabecalhoFim = dp(if (mostrar && !indiceEsquerdo) 60 else 24)
+        if (cabecalho.paddingStart != cabecalhoInicio || cabecalho.paddingEnd != cabecalhoFim) {
+            cabecalho.setPaddingRelative(cabecalhoInicio, cabecalho.paddingTop,
+                cabecalhoFim, cabecalho.paddingBottom)
+        }
         val inicio = dp(if (mostrar && indiceEsquerdo) 54 else 16)
         val fim = dp(if (mostrar && !indiceEsquerdo) 54 else 16)
         if (lista.paddingStart != inicio || lista.paddingEnd != fim) {
