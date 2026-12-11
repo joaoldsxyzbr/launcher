@@ -8,6 +8,7 @@ import android.app.WallpaperManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.SystemClock;
 
 /** Usado somente no APK de teste instalado no AVD descartável. */
 public final class WallpaperFixture extends Instrumentation {
@@ -15,6 +16,17 @@ public final class WallpaperFixture extends Instrumentation {
     private volatile Inicio inicioEmTeste;
     private boolean testarAtualizacao;
     private boolean modoToque = true;
+    private boolean testarMedicao;
+    private long origemNs;
+    private volatile MedicaoFrameFixture medicaoEmTeste;
+
+    MedicaoFrameFixture medicaoEmTeste() { return medicaoEmTeste; }
+
+    @Override
+    public void callActivityOnCreate(Activity activity, Bundle estado) {
+        if (testarMedicao && activity instanceof Inicio) origemNs = SystemClock.elapsedRealtimeNanos();
+        super.callActivityOnCreate(activity, estado);
+    }
 
     Inicio inicioEmTeste() {
         return inicioEmTeste;
@@ -23,6 +35,9 @@ public final class WallpaperFixture extends Instrumentation {
     @Override
     public void callActivityOnResume(Activity activity) {
         super.callActivityOnResume(activity);
+        if (testarMedicao && activity instanceof Inicio) {
+            medicaoEmTeste = new MedicaoFrameFixture((Inicio) activity, origemNs);
+        }
         if (testarIndice && activity instanceof Inicio) {
             inicioEmTeste = (Inicio) activity;
         }
@@ -31,6 +46,7 @@ public final class WallpaperFixture extends Instrumentation {
     @Override
     public void onCreate(Bundle args) {
         super.onCreate(args);
+        testarMedicao = args != null && "medir".equals(args.getString("fixture"));
         testarIndice = args != null && "indice".equals(args.getString("fixture"));
         testarAtualizacao = args != null && "1".equals(args.getString("atualizacao"));
         modoToque = args == null || !"false".equals(args.getString("modo_toque"));
@@ -40,6 +56,16 @@ public final class WallpaperFixture extends Instrumentation {
     @Override
     public void onStart() {
         final Bundle status = new Bundle();
+        if (testarMedicao) {
+            try {
+                MedicaoFrameFixture.verificar(this, status);
+                finish(Activity.RESULT_OK, status);
+            } catch (AssertionError | Exception erro) {
+                status.putString("erro", android.util.Log.getStackTraceString(erro));
+                finish(Activity.RESULT_CANCELED, status);
+            }
+            return;
+        }
         if (testarIndice) {
             try {
                 IndiceFixture.verificar(this, modoToque);
