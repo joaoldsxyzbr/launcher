@@ -8,7 +8,7 @@ No Android 15, o workflow "Medição e regressão de teclado Android" roda com a
 
 O relatório `medicoes/interacao-api35.json` separa durações de frame da régua, rolagem e abertura da busca por navegação Android. Cada janela começa com reset de `gfxinfo`; o p95 vem da janela, a mediana é dos p95, e o jank é ponderado pelo número de frames. A janela inclui quadros da animação perto do gesto, não é latência do dedo até o pixel nem inclui a renderização do processo do teclado. O relatório não serve para comparação entre máquinas ou promessa de FPS.
 
-Nos ciclos de teclado, o teste abre Configurações do Android, aciona Home, faz o gesto de busca do Launcher e requer campo focado e IME visível **antes** de injetar texto; não toca no campo nem nas teclas. Verifica o texto e o resultado. O teste tenta os overlays de navegação de gestos e três botões do AVD e não usa `KEYCODE_HOME` como substituto silencioso de nenhum deles. Modos indisponíveis são listados como não verificados.
+Nos ciclos de teclado, o teste abre Configurações do Android, aciona Home, faz o gesto de busca do Launcher e requer campo focado e IME visível **antes** de injetar texto; não toca no campo nem nas teclas. Verifica o texto e o resultado. O teste tenta os overlays de navegação de gestos e três botões do AVD e registra o acionamento de cada Home. Se a injeção de gesto/botão do sistema do AVD não voltar ao Launcher, usa `KEYCODE_HOME` para ainda exercitar o teclado nesse modo e registra `keyevent` (esse ciclo **não** valida o retorno por gesto/botão real). Modos indisponíveis são listados como não verificados.
 
 ## Telefone real
 

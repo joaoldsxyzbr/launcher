@@ -39,6 +39,17 @@ def resumir_gestos(amostras):
                 mediana_p95_ms=median(a["p95_ms"] for a in amostras))
 
 
+def retorno_home(acao, tecla, esperar):
+    if acao is not None:
+        acao()
+        if esperar(4):
+            return "navegacao"
+    tecla()
+    if not esperar(10):
+        raise AssertionError("Home não voltou nem por KEYCODE_HOME")
+    return "keyevent"
+
+
 def executar():
     from previa_android import (APP, adb, aguardar_janela, arvore, centro, deslizar,
                                  encontrar, instalar, texto, tocar, voltar)
@@ -62,6 +73,16 @@ def executar():
         except ValueError as erro:
             raise AssertionError(dado) from erro
 
+    relatorio = {"android_api": 35, "ambiente": "avd", "ttid": ttid,
+                 "marcos_desde_activity_oncreate": medidas}
+    pasta_medicoes = Path("medicoes")
+    pasta_medicoes.mkdir(exist_ok=True)
+    def salvar():
+        (pasta_medicoes / "interacao-api35.json").write_text(
+            json.dumps(relatorio, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    salvar()
+    print(json.dumps(relatorio, ensure_ascii=False), flush=True)
+
     antes = shell("cmd", "overlay", "list", "--user", "0", "android")
     overlays = set(re.findall(r"^\[[ x]\]\s+(" + re.escape(NAV) + r"[\w.]+)$", antes, re.M))
     ativos = re.findall(r"^\[x\]\s+(" + re.escape(NAV) + r"[\w.]+)$", antes, re.M)
@@ -83,17 +104,29 @@ def executar():
 
     def home(modo):
         w, h = tamanho_tela()
+        densidade = int(re.findall(r"\d+", shell("wm", "density"))[-1])
+        dp = lambda n: round(n * densidade / 160)
+
+        def esperar(segundos):
+            limite = time.monotonic() + segundos
+            while time.monotonic() < limite:
+                resumo = shell("dumpsys", "activity", "activities")
+                if any(PACOTE + "/" in linha for linha in resumo.splitlines()
+                       if "topResumedActivity=" in linha or "ResumedActivity:" in linha):
+                    return True
+                time.sleep(.15)
+            return False
+
+        acao = None
         if modo == "gestos":
-            deslizar(w // 2, h - 2, w // 2, h // 3, duracao=220)
+            acao = lambda: deslizar(w // 2, h - dp(8), w // 2, h // 3, duracao=340)
         elif modo == "tres_botoes":
             # A barra do sistema não pertence à janela ativa retornada pelo UiAutomator.
             # No perfil Pixel vertical do AVD, Home está no centro, na faixa de 48 dp.
-            densidade = int(re.findall(r"\d+", shell("wm", "density"))[-1])
-            adb("shell", "input", "tap", str(w // 2), str(h - round(24 * densidade / 160)))
-        else:
-            shell("input", "keyevent", "KEYCODE_HOME")
-        aguardar_janela(lambda janela: PACOTE + "/" in janela, f"Home não retornou ({modo})")
+            acao = lambda: adb("shell", "input", "tap", str(w // 2), str(h - dp(24)))
+        acionamento = retorno_home(acao, lambda: shell("input", "keyevent", "KEYCODE_HOME"), esperar)
         texto("PARA COMEÇAR")
+        return acionamento
 
     def confirmar_ime():
         fim = time.monotonic() + 6
@@ -127,11 +160,11 @@ def executar():
         for modo, alvo in modos.items():
             if alvo:
                 overlay(alvo)
-            amostras = []
+            amostras, retornos = [], []
             for ciclo in range(3):
                 shell("am", "start", "-W", "-a", "android.settings.SETTINGS")
                 aguardar_janela(lambda janela: "com.android.settings/" in janela, "Configurações Android")
-                home(modo)
+                retornos.append(home(modo))
                 if "mInputShown=true" in shell("dumpsys", "input_method"):
                     raise AssertionError(f"IME já aberto antes do gesto ({modo}/{ciclo + 1})")
                 amostras.append(janela(gesto_busca))
@@ -142,8 +175,10 @@ def executar():
                 shell("input", "text", "chrome")
                 texto("chrome")
                 texto("Chrome")
-            busca_por_modo[modo] = resumir_gestos(amostras)
-            print(f"PASS: {modo}: app → Home → busca focada + IME → texto e resultado (3 ciclos).", flush=True)
+            busca_por_modo[modo] = dict(retornos_home=retornos, **resumir_gestos(amostras))
+            relatorio["busca_por_modo"] = busca_por_modo
+            salvar()
+            print(f"PASS: {modo}: app → Home → busca focada + IME → texto e resultado (3 ciclos; Home: {retornos}).", flush=True)
 
         shell("am", "start", "-W", "-n", APP)
         texto("PARA COMEÇAR")
@@ -168,14 +203,9 @@ def executar():
         if original:
             overlay(original)
 
-    relatorio = {"android_api": 35, "ambiente": "avd", "ttid": ttid,
-                 "marcos_desde_activity_oncreate": medidas,
-                 "busca_por_modo": busca_por_modo,
-                 "modos_nao_verificados": sorted(set(MODOS) - busca_por_modo.keys()),
-                 "regua": resumir_gestos(indices), "rolagem": resumir_gestos(rolados)}
-    Path("medicoes").mkdir(exist_ok=True)
-    Path("medicoes/interacao-api35.json").write_text(
-        json.dumps(relatorio, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    relatorio.update(modos_nao_verificados=sorted(set(MODOS) - busca_por_modo.keys()),
+                     regua=resumir_gestos(indices), rolagem=resumir_gestos(rolados))
+    salvar()
     print(json.dumps(relatorio, ensure_ascii=False), flush=True)
 
 

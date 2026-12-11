@@ -1,6 +1,6 @@
 import unittest
 
-from medicao_interacao import marcas, resumir_gestos
+from medicao_interacao import marcas, resumir_gestos, retorno_home
 
 
 class MedicaoInteracaoTeste(unittest.TestCase):
@@ -20,6 +20,20 @@ class MedicaoInteracaoTeste(unittest.TestCase):
                     {"frames": 90, "janky_frames": 1, "p95_ms": 20}]
         self.assertEqual(resumir_gestos(amostras), {"amostras": amostras, "total_frames": 100,
                          "janky_frames": 6, "janky_percent": 6.0, "mediana_p95_ms": 30})
+
+    def test_keyevent_nao_parece_navegacao_fisica(self):
+        passos = []
+        resultado = retorno_home(lambda: passos.append("gesto"), lambda: passos.append("tecla"),
+                                  lambda segundos: segundos > 5)
+        self.assertEqual(passos, ["gesto", "tecla"])
+        self.assertEqual(resultado, "keyevent")
+
+    def test_retorno_confirmado_nao_executa_keyevent(self):
+        passos = []
+        resultado = retorno_home(lambda: passos.append("gesto"), lambda: passos.append("tecla"),
+                                  lambda segundos: True)
+        self.assertEqual(passos, ["gesto"])
+        self.assertEqual(resultado, "navegacao")
 
     def test_janela_vazia_nao_emite_metrica(self):
         for amostras in ([], [{"frames": 0, "janky_frames": 0, "p95_ms": 0}]):
