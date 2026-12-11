@@ -33,5 +33,7 @@ fun main() {
     check(resultados("chome", "Chrome", "Chome Beta") == listOf("Chome Beta")) // normal é exclusivo
     check(resultados("chome", *(1..8).map { "Chrome $it" }.toTypedArray()) ==
         (1..5).map { "Chrome $it" }) // limite e catálogo nos empates
-    println("Busca: 20 cenários passaram.")
+    check(Busca.buscar(listOf("Chrome"), "crhome", Busca::nome).aproximado)
+    check(!Busca.buscar(listOf("Chrome"), "chro", Busca::nome).aproximado)
+    println("Busca: 22 cenários passaram.")
 }

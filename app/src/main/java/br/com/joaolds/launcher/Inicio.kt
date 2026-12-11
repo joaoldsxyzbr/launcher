@@ -327,9 +327,14 @@ class Inicio : Activity() {
                 else listOf(Linha(titulo = "SUGESTÕES")) + sugestoes.map { Linha(app = it) }
             }
             else -> {
-                Busca.ordenar(apps, consulta) { it.nomeBusca }
-                    .map { Linha(app = it) }
-                    .ifEmpty { listOf(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true)) }
+                val resultado = Busca.buscar(apps, consulta) { it.nomeBusca }
+                if (resultado.itens.isEmpty()) {
+                    listOf(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true))
+                } else buildList {
+                    // Resultado aproximado exige toque: a tecla Ir não abre um palpite.
+                    if (resultado.aproximado) add(Linha(titulo = "RESULTADOS APROXIMADOS"))
+                    resultado.itens.forEach { add(Linha(app = it)) }
+                }
             }
         }
         adaptador.notifyDataSetChanged()
