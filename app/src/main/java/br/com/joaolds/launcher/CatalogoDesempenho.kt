@@ -91,3 +91,38 @@ internal class VinculoIcone<Chave, Valor>(private val chave: Chave) {
         exibir(cache?.valor)
     }
 }
+
+/** Projeção pronta para instalar na interface; construída e preenchida no executor de catálogo. */
+internal class CatalogoSnapshot<App, Linha>(
+    ordenados: List<App>,
+    chave: (App) -> String,
+    secao: (App) -> String,
+    cabecalho: (String) -> Linha,
+    linha: (App) -> Linha,
+) {
+    val apps: List<App> = ordenados.toList()
+    val porId: Map<String, App> = apps.associateBy(chave)
+    val letras: List<String>
+    val linhas: List<Linha>
+    val secoes: Map<String, Int>
+    val posicoes: Map<String, Int>
+
+    init {
+        val linhasLocais = ArrayList<Linha>(apps.size + 27)
+        val secoesLocais = linkedMapOf<String, Int>()
+        val posicoesLocais = hashMapOf<String, Int>()
+        for (app in apps) {
+            val letra = secao(app)
+            if (letra !in secoesLocais) {
+                secoesLocais[letra] = linhasLocais.size
+                linhasLocais.add(cabecalho(letra))
+            }
+            posicoesLocais[chave(app)] = linhasLocais.size
+            linhasLocais.add(linha(app))
+        }
+        letras = secoesLocais.keys.toList()
+        linhas = linhasLocais.toList()
+        secoes = secoesLocais.toMap()
+        posicoes = posicoesLocais.toMap()
+    }
+}
