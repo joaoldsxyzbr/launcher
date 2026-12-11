@@ -1,6 +1,9 @@
 """Valida papel de parede no Android 14+ isoladamente, com o wallpaper padrão do AVD."""
-import struct
 import time
+from io import BytesIO
+from subprocess import CalledProcessError, TimeoutExpired
+
+from PIL import Image
 
 from previa_android import APP, CAPTURAS, adb, capturar, encontrar, instalar, texto, tocar
 
@@ -20,16 +23,19 @@ def reiniciar():
 
 
 def amostra():
-    dados = adb("exec-out", "screencap")
-    largura, altura, formato = struct.unpack_from("<III", dados)
-    assert formato in (1, 2, 3), formato  # RGBA_8888, RGBX_8888 ou RGB_888.
-    passo = 3 if formato == 3 else 4
-    inicio = len(dados) - largura * altura * passo
-    assert inicio in (12, 16), f"Captura ADB incompleta: {largura}x{altura}, formato {formato}, {len(dados)} bytes"
-    return [tuple(dados[pos:pos + 3]) for pos in (
-        inicio + (altura * py // 100 * largura + largura * px // 100) * passo
-        for py in (73, 78, 83, 88) for px in (46, 54, 62, 70)
-    )]
+    # PNG evita transferir mais de 10 MiB de framebuffer cru em cada amostra.
+    for tentativa in range(3):
+        try:
+            dados = adb("exec-out", "screencap", "-p")
+            with Image.open(BytesIO(dados), formats=["PNG"]) as imagem:
+                rgb = imagem.convert("RGB")  # carrega toda a imagem; PNG incompleto falha.
+            largura, altura = rgb.size
+            return [rgb.getpixel((largura * px // 100, altura * py // 100))
+                    for py in (73, 78, 83, 88) for px in (46, 54, 62, 70)]
+        except (OSError, CalledProcessError, TimeoutExpired) as erro:
+            if tentativa == 2:
+                raise RuntimeError("Sem captura PNG válida do emulador") from erro
+            time.sleep(2)
 
 
 def executar():

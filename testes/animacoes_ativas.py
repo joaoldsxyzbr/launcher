@@ -1,6 +1,6 @@
 """Valida os gestos do launcher com animações normais no Android 15; não mede FPS."""
 from busca_favoritos_rolaveis import estado
-from previa_android import APP, adb, aguardar_janela, centro, deslizar, encontrar, texto, tocar
+from previa_android import APP, adb, aguardar_janela, arvore, centro, deslizar, encontrar, texto, tocar
 import re
 
 ESCALAS = ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
@@ -29,7 +29,12 @@ def executar():
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
         texto("FAVORITOS")
         regua = lambda letra: encontrar(lambda n: n.get("content-desc") == f"Ir para {letra}", f"régua {letra}")
-        a, b = centro(regua("A")), centro(regua("C"))
+        outra = next((n.get("content-desc")[len("Ir para "):]
+                      for n in arvore().iter("node")
+                      if n.get("content-desc", "").startswith("Ir para ")
+                      and n.get("content-desc") != "Ir para C"), None)
+        assert outra is not None, "Régua precisa de duas letras para o gesto"
+        a, b = centro(regua(outra)), centro(regua("C"))
         deslizar(*a, *b, 420)
         texto("Todos os apps")
         tocar(texto("Chrome"))

@@ -47,6 +47,17 @@ jobs:
           test -x "$aapt"
           "$aapt" dump xmltree app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml > "$RUNNER_TEMP/manifesto-apk.txt"
           python3 testes/notificacoes_contrato.py "$RUNNER_TEMP/manifesto-apk.txt"
+      - name: Registrar assinatura do APK
+        run: |
+          build_tools="$(dirname "$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)")"
+          test -x "$build_tools/apksigner"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$build_tools/apksigner" verify --print-certs "$apk"
+          "$build_tools/aapt" dump badging "$apk" | sed -n '1p'
+      - name: Preparar leitura PNG para os testes
+        run: |
+          python3 -m venv "$RUNNER_TEMP/launcher-png"
+          "$RUNNER_TEMP/launcher-png/bin/python" -m pip install --disable-pip-version-check Pillow==12.2.0
       - name: Permitir aceleração KVM
         run: |
           test -c /dev/kvm
@@ -68,7 +79,7 @@ jobs:
           disable-animations: true
           script: >-
             resultado=0;
-            python3 testes/papel_de_parede_android.py || resultado=1;
+            "$RUNNER_TEMP/launcher-png/bin/python" testes/papel_de_parede_android.py || resultado=1;
             adb shell pm clear br.com.joaolds.launcher || resultado=1;
             python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/atalhos_inicio.py && python3 testes/densidade_lista.py && python3 testes/alfabeto_regressao.py && python3 testes/organizar_favoritos.py && python3 testes/organizar_catalogo.py && python3 testes/grupos_favoritos.py && python3 testes/busca_favoritos_rolaveis.py && python3 testes/animacoes_ativas.py || resultado=1;
             exit "$resultado"
