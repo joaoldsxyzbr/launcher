@@ -54,9 +54,13 @@ class Inicio : Activity() {
     private lateinit var cabecalho: LinearLayout
     private lateinit var lista: ListView
     private lateinit var indice: LinearLayout
-    private lateinit var acaoInicio: TextView
-    private lateinit var acaoApps: TextView
-    private lateinit var acaoBusca: TextView
+    private val posIndice = IntArray(2)
+    private var segueIndice = false
+    private var ultimaLetra: String? = null
+    private var letrasIndice = emptyList<String>()
+    private var xInicial = 0f
+    private var yInicial = 0f
+    private var podeBuscar = false
     private var tituloHora: TextView? = null
     private var tituloData: TextView? = null
     private var campo: EditText? = null
@@ -105,17 +109,6 @@ class Inicio : Activity() {
         indice = coluna().apply { gravity = Gravity.CENTER }
         corpo.addView(indice, LinearLayout.LayoutParams(dp(38),-1).apply { marginEnd = dp(5) })
         raiz.addView(corpo, LinearLayout.LayoutParams(-1,0,1f))
-        val acoes = faixa().apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16),dp(6),dp(16),dp(9))
-        }
-        acaoInicio = botao("Início") { trocar(Tela.INICIO) }
-        acaoApps = botao("Apps") { trocar(Tela.APPS) }
-        acaoBusca = botao("Busca") { trocar(Tela.BUSCA) }
-        listOf(acaoInicio,acaoApps,acaoBusca).forEach {
-            acoes.addView(it, LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd = dp(4) })
-        }
-        raiz.addView(acoes)
         setContentView(raiz)
         trocar(Tela.INICIO)
     }
@@ -212,12 +205,6 @@ class Inicio : Activity() {
                 cabecalho.requestFocus()
             }
         }
-        listOf(acaoInicio to Tela.INICIO, acaoApps to Tela.APPS, acaoBusca to Tela.BUSCA).forEach { (botao, destino) ->
-            val atual = nova == destino
-            botao.isSelected = atual
-            botao.setTextColor(if (atual) fundo else suave)
-            botao.background = caixa(if (atual) destaque else painel,19)
-        }
         atualizarLinhas()
         lista.setSelection(0)
     }
@@ -267,33 +254,78 @@ class Inicio : Activity() {
     }
 
     private fun atualizarIndice() {
+        indice.visibility = if (tela != Tela.BUSCA && apps.isNotEmpty()) View.VISIBLE else View.GONE
+        val letras = apps.map { Busca.grupo(it.nome) }.distinct()
+        if (letras == letrasIndice) return
+        letrasIndice = letras
         indice.removeAllViews()
-        indice.visibility = if (tela == Tela.APPS && secoes.isNotEmpty()) View.VISIBLE else View.GONE
-        val letras = secoes.keys.toList()
         for (letra in letras) indice.addView(rotulo(letra,12f,destaque,true).apply {
             gravity = Gravity.CENTER
             contentDescription = "Ir para $letra"
-            setOnClickListener { secoes[letra]?.let(lista::setSelection) }
+            setOnClickListener { irParaLetra(letra) }
         }, LinearLayout.LayoutParams(-1,0,1f))
-        indice.setOnTouchListener { view, evento ->
-            if (letras.isEmpty() || view.height == 0) return@setOnTouchListener false
-            if (evento.actionMasked !in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)) {
-                return@setOnTouchListener false
+    }
+
+    private fun irParaLetra(letra: String) {
+        if (tela != Tela.APPS) trocar(Tela.APPS)
+        secoes[letra]?.let { lista.setSelectionFromTop(it, 0) }
+    }
+
+    override fun dispatchTouchEvent(evento: MotionEvent): Boolean {
+        if (evento.actionMasked == MotionEvent.ACTION_DOWN) {
+            xInicial = evento.x
+            yInicial = evento.y
+            podeBuscar = tela == Tela.INICIO
+            ultimaLetra = null
+            indice.getLocationInWindow(posIndice)
+            segueIndice = indice.visibility == View.VISIBLE && indice.height > 0 &&
+                letrasIndice.isNotEmpty() &&
+                evento.x >= posIndice[0] && evento.x < posIndice[0] + indice.width &&
+                evento.y >= posIndice[1] && evento.y < posIndice[1] + indice.height
+        }
+        if (segueIndice) {
+            when (evento.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                    indice.getLocationInWindow(posIndice)
+                    val altura = indice.height.coerceAtLeast(1)
+                    val i = ((evento.y - posIndice[1]) * letrasIndice.size / altura)
+                        .toInt().coerceIn(letrasIndice.indices)
+                    val letra = letrasIndice[i]
+                    if (letra != ultimaLetra) {
+                        ultimaLetra = letra
+                        irParaLetra(letra)
+                    }
+                }
             }
-            val letra = letras[(evento.y / view.height * letras.size).toInt().coerceIn(letras.indices)]
-            secoes[letra]?.let(lista::setSelection)
-            if (evento.actionMasked == MotionEvent.ACTION_UP) view.performClick()
-            true
+            if (evento.actionMasked == MotionEvent.ACTION_UP || evento.actionMasked == MotionEvent.ACTION_CANCEL) {
+                segueIndice = false
+            }
+            return true
         }
-        // Eventos nas letras também deslizam sem impedir os alvos acessíveis.
-        indice.setOnClickListener {}
-        for (i in letras.indices) indice.getChildAt(i).setOnTouchListener { view, evento ->
-            if (evento.actionMasked == MotionEvent.ACTION_MOVE && indice.height > 0) {
-                val pos = (view.top + evento.y) / indice.height * letras.size
-                secoes[letras[pos.toInt().coerceIn(letras.indices)]]?.let(lista::setSelection)
-                true
-            } else false
+        if (evento.actionMasked == MotionEvent.ACTION_POINTER_DOWN) podeBuscar = false
+        if (evento.actionMasked == MotionEvent.ACTION_UP && podeBuscar && tela == Tela.INICIO) {
+            podeBuscar = false
+            val dx = kotlin.math.abs(evento.x - xInicial)
+            val subida = yInicial - evento.y
+            val inicioDoGesto = yInicial >= raiz.height * .55f
+            if (inicioDoGesto && subida >= dp(72) && subida > dx * 1.7f &&
+                !lista.canScrollVertically(1)) {
+                val cancelar = MotionEvent.obtain(evento)
+                cancelar.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancelar)
+                cancelar.recycle()
+                trocar(Tela.BUSCA)
+                campo?.let { entrada ->
+                    entrada.requestFocus()
+                    entrada.post {
+                        getSystemService(InputMethodManager::class.java)
+                            .showSoftInput(entrada, InputMethodManager.SHOW_IMPLICIT)
+                    }
+                }
+                return true
+            }
         }
+        return super.dispatchTouchEvent(evento)
     }
 
     private fun alterarFavorito(app: App) {
@@ -325,8 +357,10 @@ class Inicio : Activity() {
 
     private fun opcoes() {
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Escolher tela inicial padrão","Sobre esta prévia")) { _, qual ->
-                if (qual == 0) {
+            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos","Escolher tela inicial padrão","Sobre esta prévia")) { _, qual ->
+                if (qual == 0) trocar(Tela.APPS)
+                else if (qual == 1) trocar(Tela.BUSCA)
+                else if (qual == 2) {
                     if (Build.VERSION.SDK_INT >= 29) {
                         val papeis = getSystemService(RoleManager::class.java)
                         if (papeis.isRoleAvailable(RoleManager.ROLE_HOME) && !papeis.isRoleHeld(RoleManager.ROLE_HOME)) {
