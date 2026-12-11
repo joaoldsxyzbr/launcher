@@ -20,24 +20,36 @@ fun main() {
     check(recarga.concluir(aoDestruir) == null && recarga.pedir() == null)
 
     val fila = FilaIcones<String, String>(2)
-    val favorito = checkNotNull(fila.proximo(listOf("favorito", "favorito", "outro")))
+    fun resolver(vararg visiveis: String) = visiveis.firstNotNullOfOrNull(fila::pedirComponente)
+    var imagemNaLinha: String? = "imagem reciclada"
+    val vinculoFavorito = VinculoIcone<String, String>("favorito")
+    vinculoFavorito.aplicar(fila) { imagemNaLinha = it }
+    check(imagemNaLinha == null) // linha clicável já pode usar o placeholder
+    val favorito = checkNotNull(resolver("favorito", "favorito", "outro"))
     check(favorito.chave == "favorito")
-    check(fila.proximo(listOf("favorito", "outro")) == null)
+    check(resolver("favorito", "outro") == null)
+    // A linha foi reciclada antes da resolução do favorito.
+    val vinculoOutro = VinculoIcone<String, String>("outro")
+    vinculoOutro.aplicar(fila) { imagemNaLinha = it }
     check(fila.entregar(favorito, "imagem do favorito"))
-    check(fila.obter("favorito")?.valor == "imagem do favorito")
-    // A linha agora representa outro componente: não usa o resultado do favorito.
-    check(fila.obter("outro") == null)
-    val outro = checkNotNull(fila.proximo(listOf("favorito", "outro")))
+    vinculoOutro.aplicar(fila) { imagemNaLinha = it }
+    check(imagemNaLinha == null)
+    vinculoFavorito.aplicar(fila) { imagemNaLinha = it }
+    check(imagemNaLinha == "imagem do favorito")
+    vinculoFavorito.aplicar(fila) { error("O mesmo estado não precisa redesenhar") }
+    val outro = checkNotNull(resolver("favorito", "outro"))
     check(outro.chave == "outro")
     fila.invalidar()
     check(fila.obter("favorito") == null)
+    vinculoFavorito.aplicar(fila) { imagemNaLinha = it }
+    check(imagemNaLinha == null)
     check(!fila.entregar(outro, "ícone anterior à atualização"))
     check(fila.obter("outro") == null)
-    val novo = checkNotNull(fila.proximo(listOf("outro")))
+    val novo = checkNotNull(resolver("outro"))
     check(fila.entregar(novo, null))
-    check(fila.proximo(listOf("outro")) == null) // erro/fallback não gera loop
+    check(resolver("outro") == null) // erro/fallback não gera loop
     for (chave in listOf("a", "b")) {
-        check(fila.entregar(checkNotNull(fila.proximo(listOf(chave))), chave))
+        check(fila.entregar(checkNotNull(resolver(chave)), chave))
     }
     check(fila.obter("outro") == null)
     check(fila.obter("a")?.valor == "a" && fila.obter("b")?.valor == "b")
