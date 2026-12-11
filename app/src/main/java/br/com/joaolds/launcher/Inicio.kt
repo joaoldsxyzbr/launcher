@@ -337,8 +337,12 @@ class Inicio : Activity() {
         if (afetados.isEmpty()) return
         afetados.forEach(mudancasCatalogo::marcarPacote)
         catalogoEstavel = false
-        filaIcones.invalidarOnde { it.substringBefore('/') in afetados }
-        pedirFrameIcones()
+        // Um pacote de ícones ativo é a fonte de ícones de outros apps também.
+        if (prefs.getString("pacote_icones", null) in afetados) invalidarIcones()
+        else {
+            filaIcones.invalidarOnde { it.substringBefore('/') in afetados }
+            pedirFrameIcones()
+        }
         pedirProjecaoCatalogo()
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); trocar(Tela.INICIO) }
