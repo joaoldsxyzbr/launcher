@@ -180,24 +180,6 @@ def executar(apenas_abertura=False):
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     texto("FAVORITOS")
     aguardar_janela(lambda janela: APP.split("/")[0] in janela, "Launcher não voltou ao pressionar Início")
-    def verificar_painel():
-        encontrar(lambda no: no.get("package") == "com.android.systemui"
-                   and no.get("resource-id", "").split("/")[-1] in {
-                       "notification_panel", "notification_stack_scroller", "quick_settings_panel",
-                       "quick_qs_panel", "notification_container_parent"
-                   }, "painel nativo de notificações", segundos=7)
-    time.sleep(1)
-    deslizar(largura // 2, 24, largura // 2, altura // 2)
-    try:
-        verificar_painel()
-    except AssertionError:
-        # UI do sistema pode consumir o primeiro gesto logo após trocar de app.
-        deslizar(largura // 2, 10, largura // 2, altura * 2 // 3, 550)
-        verificar_painel()
-    capturar("04-notificacoes-android.png")
-    voltar()
-    texto("FAVORITOS")
-    print("App aberto pelo favorito, Início padrão e notificações da barra do sistema conferidos.", flush=True)
     tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "menu do launcher"))
     tocar(texto("Índice à esquerda"))
     esquerda = encontrar(lambda n: n.get("content-desc") == "Ir para C", "índice reposicionado")
@@ -231,6 +213,24 @@ def executar(apenas_abertura=False):
                      and n.get("text", "").casefold() == "entendi", "fechar guia"))
     texto("FAVORITOS")
     print("Índice à esquerda, fonte de 130% e guia de gestos conferidos.")
+    def verificar_painel():
+        encontrar(lambda no: no.get("package") == "com.android.systemui"
+                   and no.get("resource-id", "").split("/")[-1] in {
+                       "notification_panel", "notification_stack_scroller", "quick_settings_panel",
+                       "quick_qs_panel", "notification_container_parent"
+                   }, "painel nativo de notificações", segundos=7)
+    time.sleep(1)
+    deslizar(largura // 2, 24, largura // 2, altura // 2)
+    try:
+        verificar_painel()
+    except AssertionError:
+        # UI do sistema pode consumir o primeiro gesto logo após trocar de app.
+        deslizar(largura // 2, 10, largura // 2, altura * 2 // 3, 550)
+        verificar_painel()
+    capturar("04-notificacoes-android.png")
+    voltar()
+    texto("FAVORITOS")
+    print("App aberto pelo favorito, Início padrão e notificações da barra do sistema conferidos.", flush=True)
 
 
 if __name__ == "__main__":
