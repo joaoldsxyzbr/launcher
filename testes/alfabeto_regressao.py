@@ -1,0 +1,59 @@
+"""Regressão da régua por limites reais, nos dois lados da tela.
+
+Importe testar_indice nas verificações do emulador depois de executar a prévia.
+O aparelho deve estar na tela inicial do Launcher, sem diálogo aberto.
+"""
+import re
+
+from previa_android import APP, adb, arvore, deslizar, texto, tocar
+
+
+def letras():
+    return [no.attrib for no in arvore().iter("node")
+            if no.get("content-desc", "").startswith("Ir para ")]
+
+
+def limites(no):
+    return tuple(map(int, re.findall(r"\d+", no["bounds"])))
+
+
+def testar_lado_indice():
+    itens = letras()
+    assert len(itens) >= 3, "Índice insuficiente para testar arrasto"
+    ox, oy, fx, _ = limites(itens[0])
+    fim_indice = limites(itens[-1])[3]
+    x = (ox + fx) // 2
+    inicio = (oy + limites(itens[0])[3]) // 2
+    # Procura uma borda interna em que a antiga divisão proporcional selecionava
+    # outra letra. Não usa o último grupo: ListView pode mostrar itens anteriores
+    # quando não há linhas suficientes para preencher a tela após o grupo.
+    candidatos = []
+    for i, item in enumerate(itens[1:4], start=1):
+        _, topo, _, base = limites(item)
+        for y in (topo, base - 1):
+            previsao_antiga = int((y - oy) * len(itens) / (fim_indice - oy))
+            candidatos.append((previsao_antiga != i, y, item["text"]))
+    _, destino, esperada = max(candidatos, key=lambda item: item[0])
+    deslizar(x, inicio, x, destino, duracao=650)
+    texto("Todos os apps")
+    titulos = [no.get("text") for no in arvore().iter("node")
+               if len(no.get("text", "")) == 1 and not no.get("content-desc")]
+    assert titulos and titulos[0] == esperada, f"Esperava {esperada}, recebeu {titulos}"
+    adb("shell", "am", "start", "-W", "-n", APP)
+
+
+def testar_indice():
+    testar_lado_indice()
+    anterior = limites(letras()[0])[0]
+    menu = next(no.attrib for no in arvore().iter("node") if no.get("content-desc") == "Configurações")
+    tocar(menu)
+    opcoes = {no.get("text") for no in arvore().iter("node")}
+    lado = "Índice à esquerda" if "Índice à esquerda" in opcoes else "Índice à direita"
+    tocar(texto(lado))
+    assert limites(letras()[0])[0] != anterior, "Régua não mudou de lado"
+    testar_lado_indice()
+    print("Limites reais da régua conferidos nos dois lados.", flush=True)
+
+
+if __name__ == "__main__":
+    testar_indice()

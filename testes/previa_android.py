@@ -126,7 +126,7 @@ def executar(apenas_abertura=False):
                if len(n.get("text", "")) == 1 and not n.get("content-desc")]
     assert titulos and titulos[0] == alvo, f"Lista não saltou para {alvo}: {titulos}"
     capturar("02-apps-instalados.png")
-    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    voltar()
     texto("PARA COMEÇAR")
     raiz = next(arvore().iter("node"))
     _, _, largura, altura = map(int, re.findall(r"\d+", raiz.attrib["bounds"]))
@@ -140,7 +140,7 @@ def executar(apenas_abertura=False):
     adb("shell", "input", "text", "zzzxqsemresultado")
     texto("Nenhum aplicativo encontrado.")
     adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * len("zzzxqsemresultado")))
-    adb("shell", "input", "text", "chrome")
+    adb("shell", "input", "text", "chr%some")
     texto("Chrome")
     capturar("03-busca.png")
     voltar()

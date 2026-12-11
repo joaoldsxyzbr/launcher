@@ -43,7 +43,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: python3 testes/previa_android.py
+          script: python3 testes/previa_android.py && python3 testes/alfabeto_regressao.py
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
