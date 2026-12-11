@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   previa:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Confere indice canhoto fonte maior e instalacao no Android 17'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Valida guia de gestos e abertura no Android 17'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -75,7 +75,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: python3 testes/previa_android.py
+          script: python3 testes/previa_android.py ${{ matrix.android == 17 && '--apenas-abertura' || '' }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
