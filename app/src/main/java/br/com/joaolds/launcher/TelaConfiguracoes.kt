@@ -128,7 +128,6 @@ internal class TelaConfiguracoes(
         text = valor
         textSize = sp.toFloat()
         setTextColor(cor)
-        breakStrategy = android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY
     }
 
     private fun acionar(view: View, acao: () -> Unit) {
