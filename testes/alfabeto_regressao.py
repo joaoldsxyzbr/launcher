@@ -54,7 +54,8 @@ def testar_indice():
     tocar(texto(lado))
     assert limites(letras()[0])[0] != anterior, "Régua não mudou de lado"
     testar_lado_indice()
-    x, y = centro(letras()[1])
+    inicial_alvo = letras()[1]
+    x, y = centro(inicial_alvo)
     # Guarda a prova da letra ampliada enquanto o dedo ainda está na régua.
     toque = subprocess.Popen(["adb", "shell", "input", "swipe", str(x), str(y),
                               str(x), str(y), "2500"])
@@ -63,7 +64,12 @@ def testar_indice():
         capturar("07-letra-ampliada.png")
     finally:
         assert toque.wait(timeout=8) == 0, "Não foi possível manter o toque na régua"
-    print("Limites reais da régua conferidos nos dois lados.", flush=True)
+    texto("Todos os apps")
+    grupos_visiveis = [no.get("text") for no in arvore().iter("node")
+                       if len(no.get("text", "")) == 1 and not no.get("content-desc")]
+    assert grupos_visiveis and grupos_visiveis[0] == inicial_alvo["text"], (
+        f"Toque parado na letra {inicial_alvo['text']} não saltou: {grupos_visiveis}")
+    print("Limites reais e toque direto na régua conferidos.", flush=True)
 
 
 if __name__ == "__main__":
