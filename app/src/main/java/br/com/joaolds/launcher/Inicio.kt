@@ -42,7 +42,7 @@ import java.util.concurrent.Executors
 class Inicio : Activity() {
     private data class App(val nome: String, val componente: ComponentName, val icone: Drawable?) {
         val chave = componente.flattenToShortString()
-        val nomeBusca = Busca.chave(nome)
+        val nomeBusca = Busca.nome(nome)
         val letra = Busca.grupo(nome)
     }
     private enum class Tela { INICIO, APPS, BUSCA }
@@ -292,16 +292,8 @@ class Inicio : Activity() {
                 else listOf(Linha(titulo = "SUGESTÕES")) + sugestoes.map { Linha(app = it) }
             }
             else -> {
-                val prefixo = Busca.chave(consulta)
-                val termos = prefixo.split(Regex("\\s+")).filter(String::isNotEmpty)
-                apps.filter { app -> termos.all { it in app.nomeBusca } }
-                    .sortedBy { app ->
-                        when {
-                            app.nomeBusca == prefixo -> 0
-                            app.nomeBusca.startsWith(prefixo) -> 1
-                            else -> 2
-                        }
-                    }.map { Linha(app = it) }
+                Busca.ordenar(apps, consulta) { it.nomeBusca }
+                    .map { Linha(app = it) }
                     .ifEmpty { listOf(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true)) }
             }
         }
