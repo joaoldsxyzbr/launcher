@@ -120,14 +120,15 @@ internal class CatalogoSnapshot<App, Linha>(
         val linhasLocais = ArrayList<Linha>(apps.size + 27)
         val secoesLocais = linkedMapOf<String, Int>()
         val posicoesLocais = hashMapOf<String, Int>()
-        for (app in apps) {
-            val letra = secao(app)
-            if (letra !in secoesLocais) {
-                secoesLocais[letra] = linhasLocais.size
-                linhasLocais.add(cabecalho(letra))
+        // A ordenação usa o rótulo exibido, mas a letra vem do rótulo normalizado.
+        // Um espaço inicial pode separar duas entradas de uma letra no Collator.
+        for ((letra, grupo) in apps.groupBy(secao)) {
+            secoesLocais[letra] = linhasLocais.size
+            linhasLocais.add(cabecalho(letra))
+            for (app in grupo) {
+                posicoesLocais[chave(app)] = linhasLocais.size
+                linhasLocais.add(linha(app))
             }
-            posicoesLocais[chave(app)] = linhasLocais.size
-            linhasLocais.add(linha(app))
         }
         letras = secoesLocais.keys.toList()
         linhas = linhasLocais.toList()
