@@ -20,10 +20,12 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.EditText
@@ -236,6 +238,20 @@ class Inicio : Activity() {
                     hint = "Pesquisar aplicativos"
                     contentDescription = "Pesquisar aplicativos"
                     isSingleLine = true
+                    imeOptions = EditorInfo.IME_ACTION_GO
+                    setOnEditorActionListener { entrada, acao, evento ->
+                        val enter = evento?.keyCode == KeyEvent.KEYCODE_ENTER ||
+                            evento?.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                        if (acao != EditorInfo.IME_ACTION_GO && !enter) {
+                            return@setOnEditorActionListener false
+                        }
+                        if (evento == null || evento.action == KeyEvent.ACTION_UP) {
+                            if (entrada.text.isNotBlank()) {
+                                linhas.singleOrNull()?.app?.let(::abrir)
+                            }
+                        }
+                        true
+                    }
                     textSize = 18f
                     setTextColor(texto)
                     setHintTextColor(suave)
