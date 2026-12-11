@@ -12,7 +12,7 @@ permissions:
 jobs:
   previa:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -40,7 +40,7 @@ jobs:
       - name: Verificar manifesto sem acesso sensível
         run: python3 testes/notificacoes_contrato.py
       - name: Compilar APK de teste
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
       - name: Verificar permissões do APK compilado
         run: |
           aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"

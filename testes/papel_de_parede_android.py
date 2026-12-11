@@ -1,4 +1,4 @@
-"""Valida papel de parede no Android 14+ isoladamente, com o wallpaper padrão do AVD."""
+"""Valida papel de parede no Android 14+ isoladamente, com um wallpaper laranja definido no AVD."""
 import time
 from io import BytesIO
 from subprocess import CalledProcessError, TimeoutExpired
@@ -43,6 +43,12 @@ def executar():
         return
     CAPTURAS.mkdir(exist_ok=True)
     instalar()
+    apk_testes = "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+    adb("install", "--no-streaming", "-t", "-r", apk_testes)
+    resultado = adb("shell", "am", "instrument", "-w",
+                    "br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture")
+    assert b"WALLPAPER_FIXTURE_OK" in resultado and b"INSTRUMENTATION_CODE: -1" in resultado, resultado.decode()
+    print(resultado.decode(), flush=True)
     # A imagem do Pixel pode deixar um ANR do launcher padrão sobre a nossa janela.
     antigo = adb("shell", "cmd", "package", "resolve-activity", "--brief",
                  "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
@@ -77,6 +83,7 @@ def executar():
             if any(s in linha.lower() for s in ("wallpaper component", "wallpaper file", "wallpaper id", "wallpaper target", "mwallpapertarget")):
                 print(linha.strip(), flush=True)
         raise AssertionError("Ativar não deixou o wallpaper visível no AVD")
+    assert sum(r > g > b for r, g, b in com_papel) >= 12, com_papel
     assert max(max(rgb) for rgb in com_papel) <= 62, "Fundo claro demais sob o texto"
     capturar("07-papel-de-parede.png")
     reiniciar()

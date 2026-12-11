@@ -25,8 +25,10 @@ def executar():
         tocar(encontrar(eh_busca, "busca pelo gesto inferior"))
         encontrar(lambda n: eh_busca(n) and n.get("focused") == "true", "busca com foco")
         adb("shell", "input", "text", "Chrome")
-        texto("Chrome")
+        tocar(texto("Chrome"))
+        aguardar_janela(lambda j: "com.android.chrome/" in j, "Chrome não abriu pela busca")
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        aguardar_janela(lambda j: pacote in j, "Home não voltou após abrir pela busca")
         texto("FAVORITOS")
         regua = lambda letra: encontrar(lambda n: n.get("content-desc") == f"Ir para {letra}", f"régua {letra}")
         outra = next((n.get("content-desc")[len("Ir para "):]
