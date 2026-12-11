@@ -1,0 +1,118 @@
+name: Medir TTID A/B no Android 15
+
+on:
+  push:
+    branches: [trabalho/desempenho-medicao]
+    paths: [".github/workflows/medir-ttid-ab.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BASE: 1460cea18be27d5e77d2e2be9df439e3d6e60dae
+  CANDIDATO: dd2e1264313f2bf5b36b125fc219e8715364762b
+
+jobs:
+  ttid:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: medicao
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: base
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATO }}
+          path: candidato
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compilar A e B no mesmo ambiente
+        run: |
+          for versao in base candidato; do
+            gradle --no-daemon -p "$versao" :app:assembleDebug
+          done
+          mkdir -p medidas
+          build_tools="$(dirname "$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)")"
+          for versao in base candidato; do
+            apk="$versao/app/build/outputs/apk/debug/app-debug.apk"
+            "$build_tools/apksigner" verify --print-certs "$apk" > "medidas/$versao-assinatura.txt"
+            grep -F "certificate SHA-256 digest:" "medidas/$versao-assinatura.txt" > "medidas/$versao-digest.txt"
+            git -C "$versao" rev-parse HEAD > "medidas/$versao-ref.txt"
+            "$build_tools/aapt" dump badging "$apk" | sed -n '1p' > "medidas/$versao-pacote.txt"
+            grep -q "name='br.com.joaolds.launcher'" "medidas/$versao-pacote.txt"
+          done
+          diff -u medidas/base-digest.txt medidas/candidato-digest.txt
+          test "$(cat medidas/base-ref.txt)" = "$BASE"
+          test "$(cat medidas/candidato-ref.txt)" = "$CANDIDATO"
+          { java -version; gradle -v; } > medidas/toolchain.txt 2>&1
+      - name: Permitir aceleração KVM
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Coletar TTID a frio no mesmo AVD
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          system-image-api-level: 35
+          ram-size: 2048M
+          disk-size: 8192M
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: >-
+            adb -e shell getprop ro.build.fingerprint > medidas/android-fingerprint.txt &&
+            for n in 0 50 250 500; do
+            AVD_DESCARTAVEL=1 bash medicao/testes/medir-ab.sh
+            base/app/build/outputs/apk/debug/app-debug.apk
+            candidato/app/build/outputs/apk/debug/app-debug.apk "$n" "medidas/ttid-$n.jsonl" || exit 1;
+            done
+      - name: Resumir amostras e verificar equivalência do catálogo
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          from statistics import median
+
+          for n in (0, 50, 250, 500):
+              arq = Path(f"medidas/ttid-{n}.jsonl")
+              dados = [json.loads(linha) for linha in arq.read_text().splitlines()]
+              assert [d["variante"] for d in dados] == list("ABBABAAB"), arq
+              assert {d["target"] for d in dados} == {"emulador"}, arq
+              assert {d["android_api"] for d in dados} == {35}, arq
+              assert {d["atividades_sinteticas"] for d in dados} == {n}, arq
+              preexistentes = {d["atividades_preexistentes"] for d in dados}
+              assert len(preexistentes) == 1, (arq, preexistentes)
+              assert len({d["apk_sha256"] for d in dados}) == 2, arq
+              for chave in ("A", "B"):
+                  blocos = [d for d in dados if d["variante"] == chave]
+                  assert len({d["apk_sha256"] for d in blocos}) == 1, arq
+                  assert all(len(d["cold_ttid_ms"]) == 5 for d in blocos), arq
+                  amostras = [ms for d in blocos for ms in d["cold_ttid_ms"]]
+                  print(json.dumps(dict(atividades_sinteticas=n,
+                                        atividades_preexistentes=next(iter(preexistentes)),
+                                        variante=chave, amostras=len(amostras),
+                                        mediana_ms=median(amostras), min_ms=min(amostras),
+                                        max_ms=max(amostras), medianas_dos_blocos=[
+                                            d["median_cold_ttid_ms"] for d in blocos])))
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: launcher-android15-ttid-ab
+          path: medidas/
+          if-no-files-found: error
+          retention-days: 7
