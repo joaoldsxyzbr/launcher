@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -49,6 +50,10 @@ class Inicio : Activity() {
         val letra = Busca.grupo(nome)
     }
     private enum class Tela { INICIO, APPS, BUSCA }
+    private companion object {
+        const val EXPORTAR_BACKUP = 20
+        const val IMPORTAR_BACKUP = 21
+    }
     private data class Linha(val app: App? = null, val titulo: String = "", val aviso: Boolean = false)
     private val fundo = Color.rgb(17,20,24)
     private val painel = Color.rgb(31,36,41)
@@ -57,6 +62,7 @@ class Inicio : Activity() {
     private val destaque = Color.rgb(227,239,152)
     private val pt = Locale.forLanguageTag("pt-BR")
     private val io = Executors.newSingleThreadExecutor()
+    private val ioBackup = Executors.newSingleThreadExecutor()
     private val relogio = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
     private lateinit var raiz: LinearLayout
@@ -172,6 +178,7 @@ class Inicio : Activity() {
         relogio.removeCallbacks(atualizaCatalogo)
         geracao++
         io.shutdownNow()
+        ioBackup.shutdownNow()
         super.onDestroy()
     }
 
@@ -583,7 +590,7 @@ class Inicio : Activity() {
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia")) { _, qual ->
+            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Backup local","Sobre esta prévia")) { _, qual ->
                 if (qual == 0) trocar(Tela.APPS)
                 else if (qual == 1) trocar(Tela.BUSCA)
                 else if (qual == 2) inverterIndice()
@@ -598,9 +605,107 @@ class Inicio : Activity() {
                     }
                     startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 } else if (qual == 4) mostrarGestos()
+                else if (qual == 5) opcoesBackup()
                 else AlertDialog.Builder(this).setTitle("Prévia 0.1")
-                    .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
+                    .setMessage("Apps, favoritos e busca ficam no dispositivo. " +
+                        "O backup só é compartilhado com o local que você escolher ao exportar.")
                     .setPositiveButton("Fechar",null).show()
+            }.show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun opcoesBackup() {
+        AlertDialog.Builder(this).setTitle("Backup local")
+            .setItems(arrayOf("Exportar favoritos e ajustes", "Importar backup")) { _, opcao ->
+                val exportar = opcao == 0
+                val intent = Intent(if (exportar) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+                if (exportar) intent.putExtra(Intent.EXTRA_TITLE, "launcher-backup.txt")
+                try {
+                    startActivityForResult(intent, if (exportar) EXPORTAR_BACKUP else IMPORTAR_BACKUP)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(this, "O seletor de arquivos não está disponível.", Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || (requestCode != EXPORTAR_BACKUP && requestCode != IMPORTAR_BACKUP)) return
+        val uri = data?.data
+        if (uri == null || uri.scheme != "content") {
+            Toast.makeText(this, "Não foi possível acessar o arquivo selecionado.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (requestCode == EXPORTAR_BACKUP) exportarBackup(uri) else importarBackup(uri)
+    }
+
+    private fun exportarBackup(uri: Uri) {
+        val dados = BackupLocal.Dados(ordem("favoritos"), indiceEsquerdo)
+        ioBackup.execute {
+            val resultado = runCatching {
+                val bytes = BackupLocal.gravar(dados)
+                val saida = contentResolver.openOutputStream(uri, "wt")
+                    ?: throw java.io.IOException("Sem acesso ao arquivo de destino.")
+                saida.use { it.write(bytes) }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val mensagem = if (resultado.isSuccess) "Backup exportado." else "Não foi possível exportar o backup."
+                Toast.makeText(this, mensagem, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun importarBackup(uri: Uri) {
+        ioBackup.execute {
+            val resultado = runCatching {
+                val entrada = contentResolver.openInputStream(uri)
+                    ?: throw java.io.IOException("Sem acesso ao arquivo selecionado.")
+                entrada.use(BackupLocal::ler)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                resultado.onSuccess(::revisarBackup).onFailure { erro ->
+                    val mensagem = (erro as? BackupLocal.Invalido)?.message
+                        ?: "Não foi possível ler o backup."
+                    AlertDialog.Builder(this).setTitle("Backup não importado")
+                        .setMessage("$mensagem Nenhum dado foi alterado.")
+                        .setPositiveButton("Fechar", null).show()
+                }
+            }
+        }
+    }
+
+    private fun revisarBackup(dados: BackupLocal.Dados) {
+        val quantidadeAtual = ordem("favoritos").size
+        val ladoAtual = if (indiceEsquerdo) "esquerda" else "direita"
+        val ladoNovo = if (dados.indiceEsquerdo) "esquerda" else "direita"
+        val nomes = apps.associate { it.chave to it.nome }
+        val amostra = dados.favoritos.take(5).joinToString(", ") { id ->
+            nomes[id]?.replace('\n', ' ')?.take(40) ?: id.substringBefore('/')
+        }
+        val lista = if (amostra.isEmpty()) "" else "Ordem no backup: $amostra" +
+            (if (dados.favoritos.size > 5) " e mais ${dados.favoritos.size - 5}" else "") + ".\n"
+        AlertDialog.Builder(this).setTitle("Revisar backup")
+            .setMessage(
+                "Favoritos: $quantidadeAtual agora; ${dados.favoritos.size} no backup.\n" +
+                "Índice: $ladoAtual → $ladoNovo.\n$lista\n" +
+                "Isso substitui a lista e sua ordem. Apps não instalados ficam na lista salva, " +
+                "mas não aparecem até voltarem ao aparelho. O histórico e outros ajustes não mudam."
+            )
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Substituir") { _, _ ->
+                prefs.edit()
+                    .putString("favoritos", dados.favoritos.joinToString("\n"))
+                    .putBoolean("indice_esquerdo", dados.indiceEsquerdo)
+                    .apply()
+                indiceEsquerdo = dados.indiceEsquerdo
+                indice.layoutParams = posicaoIndice()
+                letraAmpliada.layoutParams = posicaoLetraAmpliada()
+                atualizarLinhas()
+                Toast.makeText(this, "Backup restaurado.", Toast.LENGTH_SHORT).show()
             }.show()
     }
 
