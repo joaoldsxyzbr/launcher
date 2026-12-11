@@ -45,6 +45,13 @@ def testar_lado_indice():
 
 
 def testar_indice():
+    arv = arvore()
+    assert not any(no.get("text") == "LAUNCHER" for no in arv.iter("node")), "Marca de protótipo ainda visível"
+    escala = int(re.findall(r"\d+", adb("shell", "wm", "density").decode())[-1]) / 160
+    for item in letras():
+        esquerda, topo, direita, base = limites(item)
+        assert direita - esquerda >= round(48 * escala) - 1, "Alvo lateral estreito"
+        assert 0 < base - topo <= round(36 * escala) + 2, "Régua não está compacta"
     testar_lado_indice()
     anterior = limites(letras()[0])[0]
     menu = next(no.attrib for no in arvore().iter("node") if no.get("content-desc") == "Configurações")

@@ -28,8 +28,16 @@ jobs:
           java -jar "$RUNNER_TEMP/busca-teste.jar"
       - name: Testar o roteiro de medição
         run: python3 -m unittest discover -s testes -p 'test_medir_fluidez.py'
+      - name: Verificar manifesto sem acesso sensível
+        run: python3 testes/notificacoes_contrato.py
       - name: Compilar APK de teste
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Verificar permissões do APK compilado
+        run: |
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          test -x "$aapt"
+          "$aapt" dump xmltree app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml > "$RUNNER_TEMP/manifesto-apk.txt"
+          python3 testes/notificacoes_contrato.py "$RUNNER_TEMP/manifesto-apk.txt"
       - name: Permitir aceleração KVM
         run: |
           test -c /dev/kvm
@@ -49,7 +57,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/atalhos_inicio.py && python3 testes/densidade_lista.py && python3 testes/alfabeto_regressao.py && python3 testes/organizar_favoritos.py && python3 testes/organizar_catalogo.py && python3 testes/busca_favoritos_rolaveis.py
+          script: python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/atalhos_inicio.py && python3 testes/densidade_lista.py && python3 testes/alfabeto_regressao.py && python3 testes/organizar_favoritos.py && python3 testes/organizar_catalogo.py && python3 testes/grupos_favoritos.py && python3 testes/papel_de_parede_android.py && python3 testes/busca_favoritos_rolaveis.py
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

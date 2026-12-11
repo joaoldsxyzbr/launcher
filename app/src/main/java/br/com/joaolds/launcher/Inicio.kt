@@ -1,5 +1,6 @@
 package br.com.joaolds.launcher
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.role.RoleManager
@@ -8,7 +9,7 @@ import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.LauncherApps
-import android.graphics.Color
+
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -57,17 +58,21 @@ class Inicio : Activity() {
     private enum class Densidade(val rotulo: String, val alturaDp: Int) {
         COMPACTA("Compacta", 50), PADRAO("Padrão", 59), ESPACADA("Espaçada", 72),
     }
-    private data class Linha(val app: App? = null, val titulo: String = "", val aviso: Boolean = false)
-    private val fundo = Color.rgb(17,20,24)
-    private val painel = Color.rgb(31,36,41)
-    private val texto = Color.rgb(244,245,237)
-    private val suave = Color.rgb(174,183,174)
-    private val destaque = Color.rgb(227,239,152)
+    private data class Linha(val app: App? = null, val titulo: String = "", val aviso: Boolean = false,
+                             val grupo: GrupoFavorito? = null, val dentroDeGrupo: Boolean = false)
+    private val fundo by lazy { getColor(R.color.launcher_fundo) }
+    private val painel by lazy { getColor(R.color.launcher_painel) }
+    private val texto by lazy { getColor(R.color.launcher_texto) }
+    private val suave by lazy { getColor(R.color.launcher_texto_suave) }
+    private val destaque by lazy { getColor(R.color.launcher_destaque) }
     private val pt = Locale.forLanguageTag("pt-BR")
     private val io = Executors.newSingleThreadExecutor()
     private val atalhosFavoritos by lazy { AtalhosFavoritos(this, io) }
     private val relogio = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
+    private lateinit var fundoDoLauncher: FrameLayout
+    private val gruposFavoritos by lazy { GruposFavoritos(prefs) }
+    private var grupoAberto: String? = null
     private val catalogoLocal by lazy { CatalogoLocal(prefs) }
     private val organizarFavoritos by lazy { OrganizarFavoritos(this) }
     private lateinit var raiz: LinearLayout
@@ -124,7 +129,9 @@ class Inicio : Activity() {
             it.name == prefs.getString("densidade_lista", null)
         } ?: Densidade.PADRAO
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
-        val janela = FrameLayout(this).apply { setBackgroundColor(fundo) }
+        val janela = FrameLayout(this)
+        fundoDoLauncher = janela
+        atualizarFundoDoLauncher()
         raiz = coluna()
         janela.addView(raiz, FrameLayout.LayoutParams(-1, -1))
         janela.setOnApplyWindowInsetsListener { view, ins ->
@@ -139,7 +146,7 @@ class Inicio : Activity() {
             }
             ins
         }
-        cabecalho = coluna().apply { setPadding(dp(24),dp(12),dp(24),dp(5)) }
+        cabecalho = coluna().apply { setPadding(dp(24),dp(4),dp(24),dp(5)) }
         raiz.addView(cabecalho, LinearLayout.LayoutParams(-1,-2))
         val corpo = faixa()
         lista = ListView(this).apply {
@@ -148,10 +155,21 @@ class Inicio : Activity() {
             clipToPadding = false
             setPadding(dp(16),0,dp(8),dp(6))
             adapter = adaptador
-            setOnItemClickListener { _, _, pos, _ -> linhas.getOrNull(pos)?.app?.let(::abrir) }
+            setOnItemClickListener { _, _, pos, _ ->
+                val linha = linhas.getOrNull(pos) ?: return@setOnItemClickListener
+                val grupo = linha.grupo
+                if (grupo == null) linha.app?.let(::abrir)
+                else {
+                    grupoAberto = if (grupoAberto == grupo.id) null else grupo.id
+                    atualizarLinhas()
+                }
+            }
             setOnItemLongClickListener { _, _, pos, _ ->
-                val app = linhas.getOrNull(pos)?.app ?: return@setOnItemLongClickListener false
-                alterarFavorito(app); true
+                val linha = linhas.getOrNull(pos) ?: return@setOnItemLongClickListener false
+                if (linha.grupo != null) menuGrupo(linha.grupo)
+                else if (linha.app != null) alterarFavorito(linha.app)
+                else return@setOnItemLongClickListener false
+                true
             }
         }
         lista.setOnTouchListener(GestoFavorito<App>(
@@ -164,6 +182,7 @@ class Inicio : Activity() {
         indice = coluna().apply { gravity = Gravity.CENTER }
         indiceEsquerdo = prefs.getBoolean("indice_esquerdo", false)
         janela.addView(indice, posicaoIndice())
+        janela.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> redimensionarIndice() }
         letraAmpliada = rotulo("",24f,fundo,true).apply {
             gravity = Gravity.CENTER
             background = caixa(destaque, 16)
@@ -258,7 +277,9 @@ class Inicio : Activity() {
             campo?.let { getSystemService(InputMethodManager::class.java).showSoftInput(it,InputMethodManager.SHOW_IMPLICIT) }
             return
         }
+        val mudouTela = tela != nova
         tela = nova
+        if (nova != Tela.INICIO) grupoAberto = null
         if (nova != Tela.APPS) letraAposLayout = null
         faixaBusca.visibility = if (nova == Tela.INICIO) View.VISIBLE else View.GONE
         campo = null
@@ -266,8 +287,8 @@ class Inicio : Activity() {
         tituloData = null
         cabecalho.removeAllViews()
         val marca = faixa().apply { gravity = Gravity.CENTER_VERTICAL }
-        marca.addView(rotulo("LAUNCHER",12f,destaque,true).apply { letterSpacing = .21f },
-            LinearLayout.LayoutParams(0,-2,1f))
+        marca.addView(View(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+            LinearLayout.LayoutParams(0,0,1f))
         marca.addView(botao("⋯") { opcoes() }.apply { contentDescription = "Configurações" },
             LinearLayout.LayoutParams(dp(48),dp(48)))
         cabecalho.addView(marca)
@@ -278,8 +299,8 @@ class Inicio : Activity() {
                     letterSpacing = -.035f
                 }
                 tituloData = atalhoDoInicio(16f, suave, false, ::abrirAgenda)
-                cabecalho.addView(tituloHora, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(12) })
-                cabecalho.addView(tituloData, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(18) })
+                cabecalho.addView(tituloHora, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(2) })
+                cabecalho.addView(tituloData, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(10) })
                 atualizarHora()
             }
             Tela.APPS -> cabecalho.addView(rotulo("Todos os apps",31f,texto,true))
@@ -325,6 +346,20 @@ class Inicio : Activity() {
         }
         atualizarLinhas()
         lista.setSelection(0)
+        if (mudouTela) suavizarEntradaDaLista(nova)
+    }
+
+    private fun animacoesAtivas(): Boolean =
+        Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
+
+    private fun suavizarEntradaDaLista(destino: Tela) {
+        lista.animate().cancel()
+        lista.alpha = 1f
+        // O índice nunca espera uma animação para chegar à letra escolhida.
+        if (destino == Tela.APPS || !animacoesAtivas()) return
+        lista.alpha = .83f
+        lista.animate().alpha(1f).setDuration(115L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 
     private fun atualizarHora() {
@@ -389,12 +424,24 @@ class Inicio : Activity() {
     private fun atualizarLinhas() {
         val porId = apps.associateBy { it.chave }
         val favoritos = ordem("favoritos").mapNotNull(porId::get)
+        val grupos = if (tela == Tela.INICIO) gruposFavoritos.listar() else emptyList()
         val consulta = campo?.text?.toString().orEmpty()
         secoes.clear()
         linhas = when {
             carregando -> listOf(Linha(titulo = "Carregando os aplicativos…",aviso = true))
-            tela == Tela.INICIO -> if (favoritos.isNotEmpty()) {
-                listOf(Linha(titulo = "FAVORITOS")) + favoritos.map { Linha(app = it) }
+            tela == Tela.INICIO -> if (favoritos.isNotEmpty() || grupos.isNotEmpty()) {
+                buildList {
+                    add(Linha(titulo = "FAVORITOS"))
+                    favoritos.forEach { add(Linha(app = it)) }
+                    grupos.forEach { grupo ->
+                        add(Linha(grupo = grupo))
+                        if (grupoAberto == grupo.id) {
+                            val membros = grupo.chaves.mapNotNull(porId::get)
+                            if (membros.isEmpty()) add(Linha(titulo = "Nenhum app do grupo está disponível.", aviso = true))
+                            else membros.forEach { add(Linha(app = it, dentroDeGrupo = true)) }
+                        }
+                    }
+                }
             } else {
                 listOf(Linha(titulo = "PARA COMEÇAR"),
                     Linha(titulo = "Segure um aplicativo para fixar nos favoritos.",aviso = true)) +
@@ -429,12 +476,29 @@ class Inicio : Activity() {
     }
 
     private fun posicaoIndice() = FrameLayout.LayoutParams(
-        dp(48), -1, Gravity.TOP or (if (indiceEsquerdo) Gravity.START else Gravity.END)
+        dp(48), alturaIndice(), Gravity.CENTER_VERTICAL or (if (indiceEsquerdo) Gravity.START else Gravity.END)
     ).apply {
-        topMargin = dp(116)
-        bottomMargin = dp(28)
+        topMargin = dp(44)
         marginStart = dp(4)
         marginEnd = dp(4)
+    }
+
+    private fun alturaIndice(): Int {
+        if (!::indice.isInitialized || letrasIndice.isEmpty()) return 0
+        val pai = indice.parent as? View ?: return 0
+        val disponivel = (pai.height - pai.paddingTop - pai.paddingBottom - dp(144)).coerceAtLeast(0)
+        val alturaAlvo = dp(36) * letrasIndice.size
+        return minOf(disponivel, alturaAlvo)
+    }
+
+    private fun redimensionarIndice() {
+        if (segueIndice) return
+        val altura = alturaIndice()
+        val params = indice.layoutParams
+        if (params.height != altura) {
+            params.height = altura
+            indice.layoutParams = params
+        }
     }
 
     private fun posicaoLetraAmpliada() = FrameLayout.LayoutParams(
@@ -470,6 +534,7 @@ class Inicio : Activity() {
         val letras = apps.map { it.letra }.distinct()
         if (segueIndice || letras == letrasIndice) return
         letrasIndice = letras
+        redimensionarIndice()
         indice.removeAllViews()
         for (letra in letras) indice.addView(rotulo(letra,12f,destaque,true).apply {
             gravity = Gravity.CENTER
@@ -503,12 +568,22 @@ class Inicio : Activity() {
             .coerceIn((pai.paddingTop + margem).toFloat(), maximo.toFloat())
         letraAmpliada.text = letra
         letraAmpliada.translationY = topo - letraAmpliada.top
-        letraAmpliada.visibility = View.VISIBLE
+        if (letraAmpliada.visibility != View.VISIBLE) {
+            letraAmpliada.visibility = View.VISIBLE
+            if (animacoesAtivas()) {
+                letraAmpliada.scaleX = .86f
+                letraAmpliada.scaleY = .86f
+                letraAmpliada.animate().scaleX(1f).scaleY(1f).setDuration(100L).start()
+            }
+        }
     }
 
     private fun limparSelecaoIndice() {
         destacarLetra(null)
         ultimaLetra = null
+        letraAmpliada.animate().cancel()
+        letraAmpliada.scaleX = 1f
+        letraAmpliada.scaleY = 1f
         letraAmpliada.visibility = View.INVISIBLE
     }
 
@@ -601,20 +676,30 @@ class Inicio : Activity() {
             }
             return true
         }
-        if (evento.actionMasked == MotionEvent.ACTION_POINTER_DOWN) podeBuscar = false
-        if (evento.actionMasked == MotionEvent.ACTION_UP && podeBuscar && tela == Tela.INICIO) {
+        if (evento.actionMasked == MotionEvent.ACTION_POINTER_DOWN ||
+            evento.actionMasked == MotionEvent.ACTION_CANCEL) {
             podeBuscar = false
-            val inicioDoGesto = yInicial >= raiz.height * .55f
-            if (inicioDoGesto && subiuParaPesquisar(evento) && !lista.canScrollVertically(1)) {
-                val cancelar = MotionEvent.obtain(evento)
-                cancelar.action = MotionEvent.ACTION_CANCEL
-                super.dispatchTouchEvent(cancelar)
-                cancelar.recycle()
-                abrirBuscaComTeclado()
-                return true
+        }
+        if (evento.actionMasked == MotionEvent.ACTION_UP) {
+            val buscar = podeBuscar
+            podeBuscar = false
+            if (tela == Tela.INICIO) {
+                val inicioDoGesto = yInicial >= raiz.height * .55f
+                if (buscar && inicioDoGesto && subiuParaPesquisar(evento) && !lista.canScrollVertically(1)) {
+                    cancelarToque(evento)
+                    abrirBuscaComTeclado()
+                    return true
+                }
             }
         }
         return super.dispatchTouchEvent(evento)
+    }
+
+    private fun cancelarToque(evento: MotionEvent) {
+        val cancelar = MotionEvent.obtain(evento)
+        cancelar.action = MotionEvent.ACTION_CANCEL
+        super.dispatchTouchEvent(cancelar)
+        cancelar.recycle()
     }
 
     private fun subiuParaPesquisar(evento: MotionEvent): Boolean {
@@ -782,6 +867,16 @@ class Inicio : Activity() {
         carregarApps()
     }
 
+    private fun atualizarFundoDoLauncher() {
+        FundoLauncher.aplicar(window, fundoDoLauncher, fundo, prefs.getBoolean("mostrar_papel_de_parede", false))
+    }
+
+    private fun alternarPapelDeParede() {
+        val atual = prefs.getBoolean("mostrar_papel_de_parede", false)
+        prefs.edit().putBoolean("mostrar_papel_de_parede", !atual).apply()
+        atualizarFundoDoLauncher()
+    }
+
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
         val acoes = linkedMapOf<String, () -> Unit>(
@@ -797,8 +892,14 @@ class Inicio : Activity() {
             },
             "Densidade da lista" to { escolherDensidade() },
             "Apps ocultos" to { mostrarAppsOcultos() },
+            "Grupos de favoritos" to { mostrarGrupos() },
             "Editar favoritos" to { editarFavoritosEmLote() }
         )
+        if (FundoLauncher.disponivel()) {
+            val papel = if (prefs.getBoolean("mostrar_papel_de_parede", false))
+                "Ocultar papel de parede" else "Mostrar papel de parede"
+            acoes[papel] = { alternarPapelDeParede() }
+        }
         if (buscaEstaVazia() && sugestoesOcultas().isNotEmpty()) {
             acoes["Restaurar sugestões ocultas"] = { restaurarSugestoes() }
         }
@@ -835,6 +936,92 @@ class Inicio : Activity() {
             .show()
     }
 
+    private fun mostrarGrupos() {
+        val grupos = gruposFavoritos.listar()
+        val nomes = arrayOf("Criar grupo", *grupos.map { it.nome }.toTypedArray())
+        AlertDialog.Builder(this).setTitle("Grupos de favoritos").setItems(nomes) { _, posicao ->
+            if (posicao == 0) {
+                if (grupos.size >= GruposFavoritos.LIMITE) {
+                    Toast.makeText(this, "Limite de 12 grupos atingido.", Toast.LENGTH_SHORT).show()
+                } else editarNomeGrupo(null)
+            } else menuGrupo(grupos[posicao - 1])
+        }.setNegativeButton("Fechar", null).show()
+    }
+
+    private fun menuGrupo(grupo: GrupoFavorito) {
+        val opcoes = arrayOf("Renomear grupo", "Editar apps do grupo", "Excluir grupo")
+        AlertDialog.Builder(this).setTitle(grupo.nome).setItems(opcoes) { _, escolha ->
+            when (escolha) {
+                0 -> editarNomeGrupo(grupo)
+                1 -> escolherAppsDoGrupo(grupo, grupo.nome)
+                2 -> AlertDialog.Builder(this).setTitle("Excluir grupo?")
+                    .setMessage("Os apps e seus favoritos individuais não serão alterados.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Excluir") { _, _ ->
+                        gruposFavoritos.remover(grupo.id)
+                        if (grupoAberto == grupo.id) grupoAberto = null
+                        atualizarLinhas()
+                    }.show()
+            }
+        }.setNegativeButton("Fechar", null).show()
+    }
+
+    private fun editarNomeGrupo(grupo: GrupoFavorito?) {
+        val entrada = EditText(this).apply {
+            hint = "Nome do grupo"
+            contentDescription = hint
+            setSingleLine(true)
+            setText(grupo?.nome.orEmpty())
+            selectAll()
+        }
+        val dialogo = AlertDialog.Builder(this)
+            .setTitle(if (grupo == null) "Criar grupo" else "Renomear grupo")
+            .setView(FrameLayout(this).apply {
+                setPadding(dp(24), 0, dp(24), 0)
+                addView(entrada, FrameLayout.LayoutParams(-1, -2))
+            })
+            .setPositiveButton(if (grupo == null) "Continuar" else "Salvar", null)
+            .setNegativeButton("Cancelar", null).show()
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val nome = entrada.text.toString().trim()
+            if (!gruposFavoritos.nomeValido(nome) ||
+                gruposFavoritos.listar().any { it.id != grupo?.id && it.nome.equals(nome, true) }) {
+                entrada.error = "Use um nome único com até 40 caracteres."
+                return@setOnClickListener
+            }
+            if (grupo == null) {
+                dialogo.dismiss()
+                escolherAppsDoGrupo(null, nome)
+            } else if (gruposFavoritos.salvar(grupo.id, nome, grupo.chaves)) {
+                dialogo.dismiss()
+                atualizarLinhas()
+            }
+        }
+    }
+
+    private fun escolherAppsDoGrupo(grupo: GrupoFavorito?, nome: String) {
+        val opcoes = apps.toList()
+        val selecionados = grupo?.chaves.orEmpty().toMutableSet()
+        val marcas = BooleanArray(opcoes.size) { i -> opcoes[i].chave in selecionados }
+        val dialogo = AlertDialog.Builder(this)
+            .setTitle("Escolha de 2 a 16 apps")
+            .setMultiChoiceItems(opcoes.map { it.nome }.toTypedArray(), marcas) { _, i, marcado ->
+                if (marcado) selecionados.add(opcoes[i].chave) else selecionados.remove(opcoes[i].chave)
+            }
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar", null).show()
+        dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (selecionados.size !in GruposFavoritos.MINIMO_APPS..GruposFavoritos.MAXIMO_APPS) {
+                Toast.makeText(this, "Escolha de 2 a 16 apps.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (gruposFavoritos.salvar(grupo?.id, nome, selecionados.toList())) {
+                dialogo.dismiss()
+                atualizarLinhas()
+            }
+        }
+    }
+
     private fun mostrarGestos() {
         AlertDialog.Builder(this).setTitle("Como usar os gestos")
             .setMessage(
@@ -854,18 +1041,33 @@ class Inicio : Activity() {
         override fun getItem(position: Int) = linhas[position]
         override fun getItemId(position: Int) = position.toLong()
         override fun areAllItemsEnabled() = false
-        override fun isEnabled(position: Int) = getItem(position).app != null
-        override fun getViewTypeCount() = 2
-        override fun getItemViewType(position: Int) = if (isEnabled(position)) 1 else 0
+        override fun isEnabled(position: Int) = getItem(position).let { it.app != null || it.grupo != null }
+        override fun getViewTypeCount() = 3
+        override fun getItemViewType(position: Int) = getItem(position).let { if (it.grupo != null) 2 else if (it.app != null) 1 else 0 }
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val item = getItem(position)
+            item.grupo?.let { grupo ->
+                val aberto = grupoAberto == grupo.id
+                val linhaGrupo = (convertView as? LinearLayout) ?: faixa().apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), 0, dp(12), 0)
+                    addView(rotulo("", 18f, texto, true), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(rotulo("", 20f, destaque, true).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+                }
+                linhaGrupo.minimumHeight = dp(densidade.alturaDp)
+                (linhaGrupo.getChildAt(0) as TextView).text = grupo.nome
+                if (Build.VERSION.SDK_INT >= 30) linhaGrupo.stateDescription = if (aberto) "Expandido" else "Recolhido"
+                (linhaGrupo.getChildAt(1) as TextView).text = if (aberto) "⌄" else "›"
+                return linhaGrupo
+            }
             val app = item.app
             if (app == null) return ((convertView as? TextView) ?: rotulo("",13f,destaque,true)).apply {
                 text = item.titulo
-                textSize = if (item.aviso) 15f else 13f
-                setTextColor(if (item.aviso) suave else destaque)
+                val secaoInicio = tela == Tela.INICIO && item.titulo == "FAVORITOS"
+                textSize = if (item.aviso) 15f else if (secaoInicio) 11f else 13f
+                setTextColor(if (item.aviso || secaoInicio) suave else destaque)
                 letterSpacing = if (item.aviso) 0f else .09f
-                setPadding(dp(12),dp(12),dp(12),dp(8))
+                setPadding(dp(12),dp(if (secaoInicio) 6 else 12),dp(12),dp(if (secaoInicio) 4 else 8))
             }
             val linha = (convertView as? LinearLayout) ?: faixa().apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -877,6 +1079,7 @@ class Inicio : Activity() {
                 addView(rotulo("",18f,texto,false),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(16) })
             }
             linha.minimumHeight = dp(densidade.alturaDp)
+            linha.setPadding(dp(if (item.dentroDeGrupo) 28 else 10), dp(4), dp(10), dp(4))
             (linha.getChildAt(0) as ImageView).setImageDrawable(
                 app.icone?.constantState?.newDrawable(resources) ?: app.icone ?: getDrawable(R.drawable.marca)
             )
