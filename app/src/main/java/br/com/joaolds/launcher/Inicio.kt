@@ -124,6 +124,7 @@ class Inicio : Activity() {
         val visivel: CatalogoSnapshot<App, Linha>,
         val busca: Busca.Indice<App>,
     )
+    private class ResultadoCatalogo(val catalogo: CatalogoProjetado, val usouFallback: Boolean)
     private var catalogo: CatalogoProjetado? = null
     private val apps get() = catalogo?.visivel?.apps.orEmpty()
     private val appsPorId get() = catalogo?.visivel?.porId.orEmpty()
@@ -135,20 +136,23 @@ class Inicio : Activity() {
     private var carregando = true
     private var catalogoMonitorado = false
     private val monitorCatalogo = object : LauncherApps.Callback() {
-        override fun onPackageAdded(pacote: String, perfil: UserHandle) = recarregarCatalogo()
-        override fun onPackageRemoved(pacote: String, perfil: UserHandle) = recarregarCatalogo()
-        override fun onPackageChanged(pacote: String, perfil: UserHandle) = recarregarCatalogo()
+        override fun onPackageAdded(pacote: String, perfil: UserHandle) =
+            pacoteMudou(perfil, listOf(pacote))
+        override fun onPackageRemoved(pacote: String, perfil: UserHandle) =
+            pacoteMudou(perfil, listOf(pacote))
+        override fun onPackageChanged(pacote: String, perfil: UserHandle) =
+            pacoteMudou(perfil, listOf(pacote))
         override fun onPackagesAvailable(pacotes: Array<out String>, perfil: UserHandle, replacing: Boolean) =
-            recarregarCatalogo()
+            pacoteMudou(perfil, pacotes.asList())
         override fun onPackagesUnavailable(pacotes: Array<out String>, perfil: UserHandle, replacing: Boolean) =
-            recarregarCatalogo()
+            pacoteMudou(perfil, pacotes.asList())
     }
     private val recargaCatalogo = RecargaCatalogo()
+    private val mudancasCatalogo = MudancasCatalogo()
     private val ioCatalogo = Executors.newSingleThreadExecutor()
     private var catalogoEstavel = false
     private var carregamentoIniciado = false
     private var catalogoFalhou = false
-    private var catalogoPrecisaConsulta = true
     private val ioIcones = Executors.newSingleThreadExecutor()
     private val filaIcones = FilaIcones<String, Drawable.ConstantState>(96)
     private var iconesPendentes = true
@@ -327,14 +331,23 @@ class Inicio : Activity() {
         super.onDestroy()
     }
 
-    private fun recarregarCatalogo() = carregarApps()
+    private fun pacoteMudou(perfil: UserHandle, pacotes: List<String>) {
+        if (perfil != android.os.Process.myUserHandle()) return
+        val afetados = pacotes.filter { it != packageName }.toSet()
+        if (afetados.isEmpty()) return
+        afetados.forEach(mudancasCatalogo::marcarPacote)
+        catalogoEstavel = false
+        filaIcones.invalidarOnde { it.substringBefore('/') in afetados }
+        pedirFrameIcones()
+        pedirProjecaoCatalogo()
+    }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); trocar(Tela.INICIO) }
     @Suppress("DEPRECATION")
     override fun onBackPressed() { if (tela != Tela.INICIO) trocar(Tela.INICIO) else super.onBackPressed() }
 
     private fun carregarApps() {
         carregamentoIniciado = true
-        catalogoPrecisaConsulta = true
+        mudancasCatalogo.marcarIntegral()
         catalogoEstavel = false
         invalidarIcones()
         pedirProjecaoCatalogo()
@@ -344,28 +357,33 @@ class Inicio : Activity() {
         recargaCatalogo.pedir()?.let(::consultarCatalogo)
     }
 
-    @Suppress("DEPRECATION")
     private fun consultarCatalogo(chamada: Long) {
-        val consultarSistema = catalogoPrecisaConsulta
+        val lote = mudancasCatalogo.fotografar()
         val anterior = appsInstalados
+        val jaTemCatalogo = catalogo != null
         ioCatalogo.execute {
             val resultado = runCatching {
                 if (!recargaCatalogo.atual(chamada)) return@runCatching null
                 val idioma = Collator.getInstance(pt)
                 val ordem = compareBy<App> { it.letra == "#" }
                     .thenComparator { a, b -> idioma.compare(a.nome, b.nome) }.thenBy { it.chave }
-                val instalados = if (!consultarSistema) anterior else {
-                    val consulta = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                    projetarCatalogo(
-                        packageManager.queryIntentActivities(consulta, 0).asSequence()
-                            .filter { it.activityInfo.packageName != packageName },
-                        atual = { recargaCatalogo.atual(chamada) },
-                        chave = { Pair(it.activityInfo.packageName, it.activityInfo.name) },
-                    ) { item ->
-                        val classe = item.activityInfo
-                        val componente = ComponentName(classe.packageName, classe.name)
-                        App(item.loadLabel(packageManager).toString().ifBlank { classe.packageName }, componente, item)
-                    }.sortedWith(ordem)
+                var usouFallback = false
+                val instalados = when {
+                    !jaTemCatalogo || lote.integral -> consultarInstalados(null, chamada).sortedWith(ordem)
+                    lote.pacotes.isEmpty() -> anterior
+                    else -> {
+                        val parcial = runCatching {
+                            val atualizados = lote.pacotes.flatMap { pacote ->
+                                if (recargaCatalogo.atual(chamada)) consultarInstalados(pacote, chamada) else emptyList()
+                            }
+                            mesclarPacotes(anterior, atualizados, lote.pacotes, { it.componente.packageName }, ordem)
+                        }
+                        if (!recargaCatalogo.atual(chamada)) return@runCatching null
+                        parcial.getOrElse {
+                            usouFallback = true
+                            consultarInstalados(null, chamada).sortedWith(ordem)
+                        }
+                    }
                 }
                 if (!recargaCatalogo.atual(chamada)) return@runCatching null
                 val ocultos = catalogoLocal.ocultos()
@@ -380,7 +398,7 @@ class Inicio : Activity() {
                     }.toList().let { if (mudouOrdem) it.sortedWith(ordem) else it }
                 val snapshot = CatalogoSnapshot(visiveis, App::chave, App::letra,
                     { Linha(titulo = it) }, { Linha(app = it) })
-                CatalogoProjetado(instalados, snapshot, projetarBusca(visiveis))
+                ResultadoCatalogo(CatalogoProjetado(instalados, snapshot, projetarBusca(visiveis)), usouFallback)
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
@@ -389,14 +407,31 @@ class Inicio : Activity() {
                     catalogoEstavel = true
                     catalogoFalhou = resultado.isFailure
                     resultado.getOrNull()?.let {
-                        catalogoPrecisaConsulta = false
-                        publicarCatalogo(it)
+                        mudancasCatalogo.confirmar(lote)
+                        if (it.usouFallback) invalidarIcones()
+                        publicarCatalogo(it.catalogo)
                     }
                     if (catalogoFalhou && catalogo == null) atualizarLinhas()
                     pedirFrameIcones()
                 }
                 recargaCatalogo.concluir(chamada)?.let(::consultarCatalogo)
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun consultarInstalados(pacote: String?, chamada: Long): List<App> {
+        val consulta = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        if (pacote != null) consulta.setPackage(pacote)
+        return projetarCatalogo(
+            packageManager.queryIntentActivities(consulta, 0).asSequence()
+                .filter { it.activityInfo.packageName != packageName },
+            atual = { recargaCatalogo.atual(chamada) },
+            chave = { Pair(it.activityInfo.packageName, it.activityInfo.name) },
+        ) { item ->
+            val classe = item.activityInfo
+            val componente = ComponentName(classe.packageName, classe.name)
+            App(item.loadLabel(packageManager).toString().ifBlank { classe.packageName }, componente, item)
         }
     }
 
