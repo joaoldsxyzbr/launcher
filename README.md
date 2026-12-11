@@ -7,11 +7,11 @@ Primeira versão local de um launcher geral, separado do Meus Jogos. Favoritos e
 - Kotlin e Views nativas, sem Jetpack Compose e sem bibliotecas de interface.
 - JDK 17, Gradle 8.9 e Android SDK 35.
 - No Android Studio, abra esta pasta e sincronize o Gradle. No terminal, rode `gradle :app:assembleDebug :app:lintDebug`.
-- No GitHub Actions, o fluxo manual **Prévia do launcher Android** tenta compilar e abrir o APK em um emulador Linux. O Android 15 roda o fluxo completo e guarda o APK e os prints reais. O Android 17 tem uma checagem separada de instalação e abertura; ela não substitui o fluxo completo. Sem publicação automática. O APK é para teste, não uma release.
+- Nesta branch, **Prévia do launcher Android** roda os testes de relevância da busca, compila o APK, roda o lint e confere os gestos no emulador Android 15. O artefato contém APK de teste e prints reais. Não há publicação automática. O Android 17 não foi validado nesta rodada.
 
 ## Uso
 
-Abra o app como qualquer outro para conferir a prévia. Segure um app para fixar, mover na lista de favoritos ou retirar. A ordem fica no dispositivo. Arraste pelas letras da lateral para abrir a lista e saltar para uma letra. Na tela inicial, deslize para cima a partir da metade inferior, acima da barra do Android, para abrir a busca. A lista e a busca também estão no menu `⋯`, sem depender de gestos. O mesmo menu permite colocar o índice do outro lado e consultar **Como usar os gestos**. Para notificações, deslize a partir da barra de status do Android. A troca do launcher padrão é opcional, em `⋯` → **Escolher tela inicial padrão**.
+Abra o app como qualquer outro para conferir a prévia. Segure um app para fixar, mover na lista de favoritos ou retirar. A ordem fica no dispositivo. Arraste pelas letras da lateral para abrir a lista e saltar para uma letra; a letra ativa aparece ampliada fora do dedo. Na tela inicial, deslize para cima começando logo acima da barra do Android para abrir a busca, mesmo se a lista de favoritos ainda puder rolar. Deslizar pelo corpo da lista continua rolando. A busca ignora acentos e prioriza o nome exato e prefixos; com um único resultado, use **Ir** no teclado para abrir o aplicativo. A lista e a busca também estão no menu `⋯`, sem depender de gestos. O mesmo menu permite colocar o índice do outro lado e consultar **Como usar os gestos**. Para notificações, deslize a partir da barra de status do Android. A troca do launcher padrão é opcional, em `⋯` → **Escolher tela inicial padrão**.
 
 ## Limites da primeira versão
 
