@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   previa:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Revalida guia e testa Android 17 com mais memoria no AVD'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Valida gesto nativo e testa Android 17 sem Vulkan'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -73,7 +73,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -no-snapshot -gpu ${{ matrix.android == 17 && 'swiftshader' || 'swiftshader_indirect' }} -noaudio -no-boot-anim
+          emulator-options: -no-window -no-snapshot -gpu ${{ matrix.android == 17 && 'swiftshader -feature -Vulkan' || 'swiftshader_indirect' }} -noaudio -no-boot-anim
           disable-animations: true
           script: python3 testes/previa_android.py ${{ matrix.android == 17 && '--apenas-abertura' || '' }}
       - uses: actions/upload-artifact@v4
