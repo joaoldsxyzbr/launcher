@@ -61,8 +61,9 @@ def aguardar_janela(teste, descricao):
     ultima = ""
     prazo = time.monotonic() + 20
     while time.monotonic() < prazo:
-        resumo = adb("shell", "dumpsys", "window", "windows").decode(errors="replace")
-        ultima = " ".join(linha for linha in resumo.splitlines() if "mCurrentFocus=" in linha)
+        resumo = adb("shell", "dumpsys", "activity", "activities").decode(errors="replace")
+        ultima = " ".join(linha for linha in resumo.splitlines()
+                          if "topResumedActivity=" in linha or "ResumedActivity:" in linha)
         if teste(ultima):
             return
         time.sleep(.5)
@@ -72,6 +73,13 @@ def aguardar_janela(teste, descricao):
 def executar():
     CAPTURAS.mkdir(exist_ok=True)
     adb("install", "-t", "-r", "app/build/outputs/apk/debug/app-debug.apk")
+    antigo = adb("shell", "cmd", "package", "resolve-activity", "--brief",
+                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME").decode()
+    papel = adb("shell", "cmd", "package", "set-home-activity", "--user", "0", APP).decode()
+    assert "Success" in papel, papel
+    if "com.google.android.apps.nexuslauncher/" in antigo:
+        # Evita que o launcher antigo deixe um ANR em cima do app durante a inicialização do AVD.
+        adb("shell", "am", "force-stop", "com.google.android.apps.nexuslauncher")
     inicio = adb("shell", "am", "start", "-W", "-n", APP).decode(errors="replace")
     print(inicio, flush=True)
     if "Error:" in inicio or "Exception" in inicio:
@@ -124,15 +132,17 @@ def executar():
     texto("Chrome")
     capturar("01-tela-inicial.png")
     print("Gestos, busca e persistência dos favoritos conferidos.", flush=True)
-    papel = adb("shell", "cmd", "package", "set-home-activity", "--user", "0", APP).decode()
-    assert "Success" in papel, papel
     tocar(texto("Chrome"))
     aguardar_janela(lambda janela: "com.android.chrome/" in janela, "Chrome não abriu pelo favorito")
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     texto("FAVORITOS")
     aguardar_janela(lambda janela: APP.split("/")[0] in janela, "Launcher não voltou ao pressionar Início")
     deslizar(largura // 2, 8, largura // 2, altura // 2)
-    aguardar_janela(lambda janela: "NotificationShade" in janela, "Painel nativo de notificações não abriu")
+    encontrar(lambda no: no.get("package") == "com.android.systemui"
+               and no.get("resource-id", "").split("/")[-1] in {
+                   "notification_panel", "notification_stack_scroller", "quick_settings_panel",
+                   "quick_qs_panel", "notification_container_parent"
+               }, "painel nativo de notificações")
     capturar("04-notificacoes-android.png")
     voltar()
     texto("FAVORITOS")
