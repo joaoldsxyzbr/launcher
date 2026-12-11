@@ -3,8 +3,8 @@ name: Prévia do launcher Android
 on:
   workflow_dispatch:
   push:
-    branches: [experiencia/organizacao]
-    paths: ["app/**", "testes/**"]
+    branches: [experiencia/organizacao, experiencia/desempenho]
+    paths: ["app/**", "testes/**", ".github/workflows/previa-android.yml"]
 
 permissions:
   contents: read
@@ -25,7 +25,12 @@ jobs:
       - name: Verificar ordenação e normalização da busca
         run: |
           kotlinc app/src/main/java/br/com/joaolds/launcher/Busca.kt testes/BuscaTeste.kt -include-runtime -d "$RUNNER_TEMP/busca-teste.jar"
-          java -jar "$RUNNER_TEMP/busca-teste.jar"
+          java -jar "$RUNNER_TEMP/busca-teste.jar" --medir
+      - name: Testar coalescimento e cache do catálogo
+        run: |
+          base=app/src/main/java/br/com/joaolds/launcher
+          kotlinc "$base/CatalogoDesempenho.kt" testes/kotlin/CatalogoDesempenhoTest.kt -include-runtime -d "$RUNNER_TEMP/catalogo-teste.jar"
+          java -jar "$RUNNER_TEMP/catalogo-teste.jar"
       - name: Testar dados de ícones, backup e contrato do widget
         run: |
           base=app/src/main/java/br/com/joaolds/launcher
@@ -36,7 +41,7 @@ jobs:
           python3 testes/icones_contrato.py
           python3 testes/widget_contrato.py
       - name: Testar o roteiro de medição
-        run: python3 -m unittest discover -s testes -p 'test_medir_fluidez.py'
+        run: python3 -m unittest discover -s testes -p 'test_*.py'
       - name: Verificar manifesto sem acesso sensível
         run: python3 testes/notificacoes_contrato.py
       - name: Compilar APK de teste
@@ -82,6 +87,14 @@ jobs:
             "$RUNNER_TEMP/launcher-png/bin/python" testes/papel_de_parede_android.py || resultado=1;
             adb shell pm clear br.com.joaolds.launcher || resultado=1;
             python3 testes/previa_android.py && python3 testes/atalhos_favoritos.py && python3 testes/atalhos_inicio.py && python3 testes/densidade_lista.py && python3 testes/alfabeto_regressao.py && python3 testes/organizar_favoritos.py && python3 testes/organizar_catalogo.py && python3 testes/grupos_favoritos.py && python3 testes/animacoes_ativas.py && python3 testes/busca_favoritos_rolaveis.py || resultado=1;
+            python3 testes/catalogo_invalidacao_android.py || resultado=1;
+            bash testes/gerar-fixture-catalogo.sh 50 "$RUNNER_TEMP/catalogo-50.apk" &&
+            adb -e install --no-streaming -t -r "$RUNNER_TEMP/catalogo-50.apk" &&
+            adb -e shell cmd package query-activities --brief --components -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | python3 testes/fixture_catalogo.py --validar 50 &&
+            adb -e shell am instrument -w -e fixture indice br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture > "$RUNNER_TEMP/indice-resultado.txt" &&
+            cat "$RUNNER_TEMP/indice-resultado.txt" &&
+            grep -q "INDICE_FIXTURE_OK" "$RUNNER_TEMP/indice-resultado.txt" &&
+            grep -q "INSTRUMENTATION_CODE: -1" "$RUNNER_TEMP/indice-resultado.txt" || resultado=1;
             exit "$resultado"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

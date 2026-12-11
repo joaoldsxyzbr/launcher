@@ -9,8 +9,12 @@ import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.content.pm.ResolveInfo
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -34,6 +38,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -49,11 +54,11 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 class Inicio : Activity() {
-    private data class App(val nomeOriginal: String, val componente: ComponentName, val icone: Drawable?, val apelido: String? = null) {
+    private data class App(val nomeOriginal: String, val componente: ComponentName, val origemIcone: ResolveInfo, val apelido: String? = null) {
         val nome = apelido ?: nomeOriginal
         val chave = componente.flattenToShortString()
         val nomeBusca = Busca.nome(nome)
-        val letra = Busca.grupo(nome)
+        val letra = Busca.grupo(nomeBusca)
     }
     private enum class Tela { INICIO, APPS, BUSCA }
     private enum class Densidade(val rotulo: String, val alturaDp: Int) {
@@ -114,6 +119,10 @@ class Inicio : Activity() {
     private var campo: EditText? = null
     private var tela = Tela.INICIO
     private var apps = emptyList<App>()
+    private var appsPorId = emptyMap<String, App>()
+    private var letrasCatalogo = emptyList<String>()
+    private var indiceBusca = projetarBusca(apps)
+    private val ordens = mutableMapOf<String, Pair<String, List<String>>>()
     private var appsInstalados = emptyList<App>()
     private var carregando = true
     private var catalogoMonitorado = false
@@ -126,8 +135,29 @@ class Inicio : Activity() {
         override fun onPackagesUnavailable(pacotes: Array<out String>, perfil: UserHandle, replacing: Boolean) =
             recarregarCatalogo()
     }
-    private val atualizaCatalogo = Runnable { carregarApps() }
-    private var geracao = 0
+    private val recargaCatalogo = RecargaCatalogo()
+    private val ioCatalogo = Executors.newSingleThreadExecutor()
+    private var catalogoEstavel = false
+    private var carregamentoIniciado = false
+    private var catalogoFalhou = false
+    private val ioIcones = Executors.newSingleThreadExecutor()
+    private val filaIcones = FilaIcones<String, Drawable.ConstantState>(96)
+    private var iconesPendentes = true
+    private val observadorIcones = ViewTreeObserver.OnPreDrawListener {
+        if (iconesPendentes) {
+            iconesPendentes = false
+            ligarIconesVisiveis()
+        }
+        true
+    }
+    // Acessados só no executor de ícones. O mapa é lido apenas ao pedir o primeiro ícone.
+    private var versaoMapaIcones = -1L
+    private var mapaIcones: IconesPersonalizados.Pacote? = null
+    private var ativo = false
+
+    private class AssociacaoIcone(val app: App) {
+        val vinculo = VinculoIcone<String, Drawable.ConstantState>(app.chave)
+    }
     private var linhas = emptyList<Linha>()
     private val secoes = linkedMapOf<String,Int>()
     private val adaptador = Linhas()
@@ -166,6 +196,13 @@ class Inicio : Activity() {
         widget.restaurar(savedInstanceState)
         val corpo = faixa()
         lista = ListView(this).apply {
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(view: AbsListView?, estado: Int) = Unit
+                override fun onScroll(view: AbsListView?, primeiro: Int, visiveis: Int, total: Int) {
+                    iconesPendentes = true
+                }
+            })
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> iconesPendentes = true }
             divider = null
             isVerticalScrollBarEnabled = false
             clipToPadding = false
@@ -256,57 +293,134 @@ class Inicio : Activity() {
     override fun onResume() {
         super.onResume()
         relogio.post(pulso)
-        if (carregando || !catalogoMonitorado) carregarApps()
+        ativo = true
+        lista.viewTreeObserver.addOnPreDrawListener(observadorIcones)
+        if (!carregamentoIniciado || !catalogoMonitorado || catalogoFalhou) carregarApps()
+        pedirFrameIcones()
     }
-    override fun onPause() { relogio.removeCallbacks(pulso); super.onPause() }
+    override fun onPause() {
+        ativo = false
+        lista.viewTreeObserver.removeOnPreDrawListener(observadorIcones)
+        relogio.removeCallbacks(pulso)
+        super.onPause()
+    }
     override fun onDestroy() {
         if (catalogoMonitorado) {
             getSystemService(LauncherApps::class.java).unregisterCallback(monitorCatalogo)
         }
-        relogio.removeCallbacks(atualizaCatalogo)
-        geracao++
+        recargaCatalogo.fechar()
+        filaIcones.invalidar()
+        ioCatalogo.shutdownNow()
+        ioIcones.shutdownNow()
         io.shutdownNow()
         ioBackup.shutdownNow()
         super.onDestroy()
     }
 
-    private fun recarregarCatalogo() {
-        relogio.removeCallbacks(atualizaCatalogo)
-        relogio.postDelayed(atualizaCatalogo, 180L)
-    }
+    private fun recarregarCatalogo() = carregarApps()
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); trocar(Tela.INICIO) }
     @Suppress("DEPRECATION")
     override fun onBackPressed() { if (tela != Tela.INICIO) trocar(Tela.INICIO) else super.onBackPressed() }
 
-    @Suppress("DEPRECATION")
     private fun carregarApps() {
-        val chamada = ++geracao
-        val pacoteEscolhido = prefs.getString("pacote_icones", null)
-        io.execute {
+        carregamentoIniciado = true
+        catalogoEstavel = false
+        invalidarIcones()
+        recargaCatalogo.pedir()?.let(::consultarCatalogo)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun consultarCatalogo(chamada: Long) {
+        ioCatalogo.execute {
             val resultado = runCatching {
-                val pacoteDeIcones = iconesPersonalizados.carregarPacote(pacoteEscolhido)
+                if (!recargaCatalogo.atual(chamada)) return@runCatching emptyList<App>()
                 val consulta = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 val idioma = Collator.getInstance(pt)
-                packageManager.queryIntentActivities(consulta,0).asSequence()
-                    .filter { it.activityInfo.packageName != packageName }
-                    .map { item ->
-                        val classe = item.activityInfo
-                        val componente = ComponentName(classe.packageName, classe.name)
-                        App(item.loadLabel(packageManager).toString().ifBlank { classe.packageName },
-                            componente, iconesPersonalizados.resolver(componente, pacoteDeIcones) {
-                                runCatching { item.loadIcon(packageManager) }.getOrNull()
-                            })
-                    }
-                    .distinctBy { it.chave }
-                    .sortedWith(compareBy<App> { it.letra == "#" }
-                        .thenComparator { a, b -> idioma.compare(a.nome,b.nome) }.thenBy { it.chave })
-                    .toList()
+                val instalados = projetarCatalogo(
+                    packageManager.queryIntentActivities(consulta, 0).asSequence()
+                        .filter { it.activityInfo.packageName != packageName },
+                    atual = { recargaCatalogo.atual(chamada) },
+                    chave = { Pair(it.activityInfo.packageName, it.activityInfo.name) },
+                ) { item ->
+                    val classe = item.activityInfo
+                    val componente = ComponentName(classe.packageName, classe.name)
+                    App(item.loadLabel(packageManager).toString().ifBlank { classe.packageName }, componente, item)
+                }
+                if (!recargaCatalogo.atual(chamada)) emptyList() else
+                    instalados.sortedWith(compareBy<App> { it.letra == "#" }
+                        .thenComparator { a, b -> idioma.compare(a.nome, b.nome) }.thenBy { it.chave })
             }
             runOnUiThread {
-                if (chamada != geracao || isDestroyed) return@runOnUiThread
-                carregando = false
-                resultado.onSuccess { appsInstalados = it }
-                aplicarCatalogoLocal()
+                if (isDestroyed) return@runOnUiThread
+                if (recargaCatalogo.atual(chamada)) {
+                    carregando = false
+                    catalogoEstavel = true
+                    catalogoFalhou = resultado.isFailure
+                    resultado.onSuccess { appsInstalados = it }
+                    aplicarCatalogoLocal()
+                    pedirFrameIcones()
+                }
+                recargaCatalogo.concluir(chamada)?.let(::consultarCatalogo)
+            }
+        }
+    }
+
+    private fun invalidarIcones() {
+        filaIcones.invalidar()
+        pedirFrameIcones()
+    }
+
+    private fun pedirFrameIcones() {
+        iconesPendentes = true
+        lista.invalidate()
+    }
+
+    private fun aplicarIcone(imagem: ImageView, associacao: AssociacaoIcone) {
+        associacao.vinculo.aplicar(filaIcones) { estado ->
+            imagem.setImageDrawable(estado?.newDrawable(resources)?.mutate() ?: getDrawable(R.drawable.marca))
+        }
+    }
+
+    private fun ligarIconesVisiveis() {
+        if (!ativo || !lista.isShown || lista.childCount == 0) return
+        var proximo: Pair<FilaIcones.Pedido<String>, App>? = null
+        for (i in 0 until lista.childCount) {
+            val linha = lista.getChildAt(i) as? LinearLayout ?: continue
+            if (linha.bottom <= lista.paddingTop || linha.top >= lista.height - lista.paddingBottom) continue
+            val imagem = linha.getChildAt(0) as? ImageView ?: continue
+            val associacao = imagem.tag as? AssociacaoIcone ?: continue
+            aplicarIcone(imagem, associacao)
+            // A ordem da lista já põe favoritos antes de demais linhas no Início.
+            if (catalogoEstavel && proximo == null) {
+                val pedido = filaIcones.pedirComponente(associacao.app.chave)
+                if (pedido != null) proximo = pedido to associacao.app
+            }
+        }
+        val (pedido, app) = proximo ?: return
+        val idPacote = prefs.getString("pacote_icones", null)
+        val pixels = dp(36).coerceAtLeast(1)
+        ioIcones.execute {
+            val estado = runCatching {
+                if (versaoMapaIcones != pedido.geracao) {
+                    mapaIcones = iconesPersonalizados.carregarPacote(idPacote)
+                    versaoMapaIcones = pedido.geracao
+                }
+                val drawable = iconesPersonalizados.resolver(app.componente, mapaIcones) {
+                    runCatching { app.origemIcone.loadIcon(packageManager) }.getOrNull()
+                }
+                drawable?.constantState ?: drawable?.let { icon ->
+                    // Não compartilha Drawable sem estado clonável entre duas linhas.
+                    val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
+                    icon.setBounds(0, 0, pixels, pixels)
+                    icon.draw(Canvas(bitmap))
+                    BitmapDrawable(resources, bitmap).constantState
+                }
+            }.getOrNull()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                filaIcones.entregar(pedido, estado)
+                // O próximo frame só aplica o cache às associações atualmente visíveis.
+                pedirFrameIcones()
             }
         }
     }
@@ -322,7 +436,14 @@ class Inicio : Activity() {
             .sortedWith(compareBy<App> { it.letra == "#" }
                 .thenComparator { a, b -> idioma.compare(a.nome,b.nome) }.thenBy { it.chave })
             .toList()
+        appsPorId = apps.associateBy(App::chave)
+        letrasCatalogo = apps.map(App::letra).distinct()
+        indiceBusca = projetarBusca(apps)
         atualizarLinhas()
+    }
+
+    private fun projetarBusca(catalogo: List<App>) = Busca.Indice(catalogo, App::nomeBusca) {
+        if (it.apelido != null) it.nomeOriginal else null
     }
 
     private fun trocar(nova: Tela) {
@@ -388,7 +509,7 @@ class Inicio : Activity() {
                     addTextChangedListener(object : TextWatcher {
                         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                            atualizarLinhas()
+                            atualizarLinhas(apenasConsulta = true)
                             lista.setSelection(0)
                         }
                         override fun afterTextChanged(s: Editable?) {}
@@ -500,35 +621,21 @@ class Inicio : Activity() {
         Toast.makeText(this, mensagem, Toast.LENGTH_SHORT).show()
     }
 
-    private fun ordem(campo: String): List<String> =
-        prefs.getString(campo,"").orEmpty().split("\n").filter { it.isNotBlank() }
+    private fun ordem(campo: String): List<String> {
+        val bruto = prefs.getString(campo, "").orEmpty()
+        ordens[campo]?.let { (anterior, ids) -> if (anterior == bruto) return ids }
+        val ids = bruto.split('\n').filter(String::isNotBlank)
+        ordens[campo] = bruto to ids
+        return ids
+    }
 
-    private fun atualizarLinhas() {
-        val porId = apps.associateBy { it.chave }
-        val favoritos = ordem("favoritos").mapNotNull(porId::get)
-        val grupos = if (tela == Tela.INICIO) gruposFavoritos.listar() else emptyList()
-        val consulta = campo?.text?.toString().orEmpty()
-        secoes.clear()
-        linhas = when {
+    private fun atualizarLinhas(apenasConsulta: Boolean = false) {
+        if (apenasConsulta && tela != Tela.BUSCA) return
+        val consulta = if (tela == Tela.BUSCA) campo?.text?.toString().orEmpty() else ""
+        if (!apenasConsulta) secoes.clear()
+        val novasLinhas = when {
             carregando -> listOf(Linha(titulo = "Carregando os aplicativos…",aviso = true))
-            tela == Tela.INICIO -> if (favoritos.isNotEmpty() || grupos.isNotEmpty()) {
-                buildList {
-                    add(Linha(titulo = "FAVORITOS"))
-                    favoritos.forEach { add(Linha(app = it)) }
-                    grupos.forEach { grupo ->
-                        add(Linha(grupo = grupo))
-                        if (grupoAberto == grupo.id) {
-                            val membros = grupo.chaves.mapNotNull(porId::get)
-                            if (membros.isEmpty()) add(Linha(titulo = "Nenhum app do grupo está disponível.", aviso = true))
-                            else membros.forEach { add(Linha(app = it, dentroDeGrupo = true)) }
-                        }
-                    }
-                }
-            } else {
-                listOf(Linha(titulo = "PARA COMEÇAR"),
-                    Linha(titulo = "Segure um aplicativo para fixar nos favoritos.",aviso = true)) +
-                    apps.take(4).map { Linha(app = it) }
-            }
+            tela == Tela.INICIO -> linhasInicio()
             tela == Tela.APPS -> buildList {
                 for ((letra, grupo) in apps.groupBy { it.letra }) {
                     secoes[letra] = size
@@ -538,17 +645,16 @@ class Inicio : Activity() {
                 if (size == 0) add(Linha(titulo = "Nenhum aplicativo encontrado.",aviso = true))
             }
             consulta.isBlank() -> {
-                val recentes = ordem("recentes").mapNotNull(porId::get)
+                val recentes = ordem("recentes").asSequence().mapNotNull(appsPorId::get)
+                val favoritos = ordem("favoritos").asSequence().mapNotNull(appsPorId::get)
                 val ocultas = sugestoesOcultas()
-                val sugestoes = (recentes.asSequence() + favoritos.asSequence() + apps.asSequence())
+                val sugestoes = (recentes + favoritos + apps.asSequence())
                     .filter { it.chave !in ocultas }.distinctBy { it.chave }.take(5).toList()
                 if (sugestoes.isEmpty()) listOf(Linha(titulo = "Digite para encontrar um aplicativo.",aviso = true))
                 else listOf(Linha(titulo = "SUGESTÕES")) + sugestoes.map { Linha(app = it) }
             }
             else -> {
-                val resultado = Busca.buscar(apps, consulta, { it.nomeBusca }) {
-                    if (it.apelido != null) it.nomeOriginal else null
-                }
+                val resultado = indiceBusca.buscar(consulta)
                 if (resultado.itens.isEmpty()) {
                     listOf(Linha(titulo = "Nenhum aplicativo encontrado.", aviso = true))
                 } else buildList {
@@ -558,8 +664,33 @@ class Inicio : Activity() {
                 }
             }
         }
-        adaptador.notifyDataSetChanged()
-        atualizarIndice()
+        if (!apenasConsulta || novasLinhas != linhas) {
+            linhas = novasLinhas
+            adaptador.notifyDataSetChanged()
+        }
+        if (!apenasConsulta) atualizarIndice()
+    }
+
+    private fun linhasInicio(): List<Linha> {
+        val favoritos = ordem("favoritos").mapNotNull(appsPorId::get)
+        val grupos = gruposFavoritos.listar()
+        if (favoritos.isEmpty() && grupos.isEmpty()) {
+            return listOf(Linha(titulo = "PARA COMEÇAR"),
+                Linha(titulo = "Segure um aplicativo para fixar nos favoritos.",aviso = true)) +
+                apps.take(4).map { Linha(app = it) }
+        }
+        return buildList {
+            add(Linha(titulo = "FAVORITOS"))
+            favoritos.forEach { add(Linha(app = it)) }
+            grupos.forEach { grupo ->
+                add(Linha(grupo = grupo))
+                if (grupoAberto == grupo.id) {
+                    val membros = grupo.chaves.mapNotNull(appsPorId::get)
+                    if (membros.isEmpty()) add(Linha(titulo = "Nenhum app do grupo está disponível.", aviso = true))
+                    else membros.forEach { add(Linha(app = it, dentroDeGrupo = true)) }
+                }
+            }
+        }
     }
 
     private fun posicaoIndice() = FrameLayout.LayoutParams(
@@ -621,8 +752,8 @@ class Inicio : Activity() {
         if (lista.paddingStart != inicio || lista.paddingEnd != fim) {
             lista.setPaddingRelative(inicio, 0, fim, dp(6))
         }
-        val letras = apps.map { it.letra }.distinct()
-        if (segueIndice || letras == letrasIndice) return
+        val letras = letrasCatalogo
+        if (tela == Tela.BUSCA || segueIndice || letras == letrasIndice) return
         letrasIndice = letras
         redimensionarIndice()
         indice.removeAllViews()
@@ -909,7 +1040,7 @@ class Inicio : Activity() {
                         val removeu = iconesPersonalizados.restaurar(app.chave)
                         runOnUiThread {
                             if (isDestroyed || isFinishing) return@runOnUiThread
-                            if (removeu) carregarApps() else avisoIcone("Não consegui remover o ícone.")
+                            if (removeu) invalidarIcones() else avisoIcone("Não consegui remover o ícone.")
                         }
                     }
                 }
@@ -925,7 +1056,7 @@ class Inicio : Activity() {
             val salvou = iconesPersonalizados.salvar(chave, uri)
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
-                if (salvou) carregarApps()
+                if (salvou) invalidarIcones()
                 else avisoIcone("Escolha um PNG, JPEG ou WebP local de até 2 MB e 4096 pixels por lado.")
             }
         }
@@ -942,14 +1073,14 @@ class Inicio : Activity() {
                         val id = pacotes.getOrNull(opcao - 1)?.id
                         if (id == null) {
                             prefs.edit().remove("pacote_icones").apply()
-                            carregarApps()
+                            invalidarIcones()
                         } else io.execute {
                             val compativel = iconesPersonalizados.carregarPacote(id) != null
                             runOnUiThread {
                                 if (!isDestroyed && !isFinishing) {
                                     if (compativel) {
                                         prefs.edit().putString("pacote_icones", id).apply()
-                                        carregarApps()
+                                        invalidarIcones()
                                     } else avisoIcone("Esse pacote não tem um mapa de ícones compatível.")
                                 }
                             }
@@ -1350,9 +1481,11 @@ class Inicio : Activity() {
             }
             linha.minimumHeight = dp(densidade.alturaDp)
             linha.setPadding(dp(if (item.dentroDeGrupo) 28 else 10), dp(4), dp(10), dp(4))
-            (linha.getChildAt(0) as ImageView).setImageDrawable(
-                app.icone?.constantState?.newDrawable(resources) ?: app.icone ?: getDrawable(R.drawable.marca)
-            )
+            val imagem = linha.getChildAt(0) as ImageView
+            val antiga = imagem.tag as? AssociacaoIcone
+            val associacao = if (antiga != null && antiga.app === app) antiga else AssociacaoIcone(app).also { imagem.tag = it }
+            aplicarIcone(imagem, associacao)
+            iconesPendentes = true
             (linha.getChildAt(1) as TextView).apply {
                 text = app.nome
                 maxLines = 2
