@@ -56,6 +56,7 @@ class Inicio : Activity() {
     private lateinit var indice: LinearLayout
     private val posIndice = IntArray(2)
     private var segueIndice = false
+    private var alturaIndiceNoInicio = 1
     private var ultimaLetra: String? = null
     private var letrasIndice = emptyList<String>()
     private var xInicial = 0f
@@ -278,6 +279,7 @@ class Inicio : Activity() {
             podeBuscar = tela == Tela.INICIO
             ultimaLetra = null
             indice.getLocationInWindow(posIndice)
+            alturaIndiceNoInicio = indice.height.coerceAtLeast(1)
             segueIndice = indice.visibility == View.VISIBLE && indice.height > 0 &&
                 letrasIndice.isNotEmpty() &&
                 evento.x >= posIndice[0] && evento.x < posIndice[0] + indice.width &&
@@ -286,9 +288,7 @@ class Inicio : Activity() {
         if (segueIndice) {
             when (evento.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                    indice.getLocationInWindow(posIndice)
-                    val altura = indice.height.coerceAtLeast(1)
-                    val i = ((evento.y - posIndice[1]) * letrasIndice.size / altura)
+                    val i = ((evento.y - posIndice[1]) * letrasIndice.size / alturaIndiceNoInicio)
                         .toInt().coerceIn(letrasIndice.indices)
                     val letra = letrasIndice[i]
                     if (letra != ultimaLetra) {
