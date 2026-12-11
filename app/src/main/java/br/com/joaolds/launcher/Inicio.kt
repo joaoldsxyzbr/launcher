@@ -1293,7 +1293,11 @@ class Inicio : Activity() {
                     { if (prefs.getBoolean("mostrar_papel_de_parede", false)) "Ocultar papel de parede" else "Mostrar papel de parede" },
                     { if (prefs.getBoolean("mostrar_papel_de_parede", false)) "Visível" else "Oculto" },
                     { FundoLauncher.disponivel() },
-                ) { alternarPapelDeParede() },
+                ) {
+                    // A troca recria a Home para dar novamente a ela o alvo nativo do wallpaper.
+                    configuracoes?.dismiss()
+                    alternarPapelDeParede()
+                },
                 item("Pacote de ícones") { escolherPacoteDeIcones() },
                 item("Widget do Início") { widget.gerenciar(raiz.width - espacoWidget.paddingLeft - espacoWidget.paddingRight) },
             )),

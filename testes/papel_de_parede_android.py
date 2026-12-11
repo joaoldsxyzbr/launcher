@@ -5,7 +5,7 @@ from subprocess import CalledProcessError, TimeoutExpired
 
 from PIL import Image
 
-from previa_android import APP, CAPTURAS, adb, abrir_configuracoes, sair_configuracoes, capturar, encontrar, instalar, texto, tocar
+from previa_android import APP, CAPTURAS, adb, abrir_configuracoes, capturar, encontrar, instalar, texto, tocar
 
 
 
@@ -68,8 +68,6 @@ def executar():
     base = aguardar_grafite()
     abrir_configuracoes("Aparência")
     tocar(texto("Mostrar papel de parede"))
-    texto("Ocultar papel de parede")
-    sair_configuracoes()
     inicio()
     for _ in range(20):
         com_papel = amostra()
@@ -100,8 +98,6 @@ def executar():
     assert amostra() != base, "Papel de parede não persistiu"
     abrir_configuracoes("Aparência")
     tocar(texto("Ocultar papel de parede"))
-    texto("Mostrar papel de parede")
-    sair_configuracoes()
     inicio()
     aguardar_grafite()
     reiniciar()
