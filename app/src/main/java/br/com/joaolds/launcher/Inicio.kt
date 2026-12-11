@@ -53,6 +53,9 @@ class Inicio : Activity() {
         val letra = Busca.grupo(nome)
     }
     private enum class Tela { INICIO, APPS, BUSCA }
+    private enum class Densidade(val rotulo: String, val alturaDp: Int) {
+        COMPACTA("Compacta", 50), PADRAO("Padrão", 59), ESPACADA("Espaçada", 72),
+    }
     private data class Linha(val app: App? = null, val titulo: String = "", val aviso: Boolean = false)
     private val fundo = Color.rgb(17,20,24)
     private val painel = Color.rgb(31,36,41)
@@ -84,6 +87,7 @@ class Inicio : Activity() {
     private var xInicial = 0f
     private var yInicial = 0f
     private var podeBuscar = false
+    private var densidade = Densidade.PADRAO
     private var tituloHora: TextView? = null
     private var tituloData: TextView? = null
     private var campo: EditText? = null
@@ -111,6 +115,9 @@ class Inicio : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        densidade = Densidade.entries.firstOrNull {
+            it.name == prefs.getString("densidade_lista", null)
+        } ?: Densidade.PADRAO
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         val janela = FrameLayout(this).apply { setBackgroundColor(fundo) }
         raiz = coluna()
@@ -639,7 +646,7 @@ class Inicio : Activity() {
     private fun opcoes() {
         val lado = if (indiceEsquerdo) "Índice à direita" else "Índice à esquerda"
         AlertDialog.Builder(this).setTitle("Configurações")
-            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia")) { _, qual ->
+            .setItems(arrayOf("Todos os apps","Pesquisar aplicativos",lado,"Escolher tela inicial padrão","Como usar os gestos","Sobre esta prévia","Densidade da lista")) { _, qual ->
                 if (qual == 0) trocar(Tela.APPS)
                 else if (qual == 1) trocar(Tela.BUSCA)
                 else if (qual == 2) inverterIndice()
@@ -654,10 +661,27 @@ class Inicio : Activity() {
                     }
                     startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 } else if (qual == 4) mostrarGestos()
+                else if (qual == 6) escolherDensidade()
                 else AlertDialog.Builder(this).setTitle("Prévia 0.1")
                     .setMessage("Apps, favoritos e busca ficam no dispositivo. Nenhum dado sai daqui.")
                     .setPositiveButton("Fechar",null).show()
             }.show()
+    }
+
+    private fun escolherDensidade() {
+        val densidades = Densidade.entries
+        AlertDialog.Builder(this).setTitle("Densidade da lista")
+            .setSingleChoiceItems(densidades.map { it.rotulo }.toTypedArray(), densidade.ordinal) { dialogo, opcao ->
+                val nova = densidades[opcao]
+                if (densidade != nova) {
+                    densidade = nova
+                    prefs.edit().putString("densidade_lista", nova.name).apply()
+                    adaptador.notifyDataSetChanged()
+                }
+                dialogo.dismiss()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun mostrarGestos() {
@@ -694,7 +718,6 @@ class Inicio : Activity() {
             }
             val linha = (convertView as? LinearLayout) ?: faixa().apply {
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(59)
                 setPadding(dp(10),dp(4),dp(10),dp(4))
                 val tema = android.util.TypedValue()
                 this@Inicio.theme.resolveAttribute(android.R.attr.selectableItemBackground,tema,true)
@@ -702,6 +725,7 @@ class Inicio : Activity() {
                 addView(ImageView(this@Inicio),LinearLayout.LayoutParams(dp(36),dp(36)))
                 addView(rotulo("",18f,texto,false),LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(16) })
             }
+            linha.minimumHeight = dp(densidade.alturaDp)
             (linha.getChildAt(0) as ImageView).setImageDrawable(
                 app.icone?.constantState?.newDrawable(resources) ?: app.icone ?: getDrawable(R.drawable.marca)
             )
