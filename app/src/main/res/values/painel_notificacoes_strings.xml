@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="painel_notificacoes_nome">Launcher: gesto de notificações</string>
-    <string name="painel_notificacoes_descricao">Somente abre o painel de notificações do Android quando você desliza para baixo na tela inicial do Launcher. Não lê a tela, mensagens ou notificações e não coleta dados.</string>
-</resources>
