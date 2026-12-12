@@ -33,15 +33,15 @@ def gerar(pasta, lado):
         nome = f"icone_{i:03d}"
         (res / f"{nome}.png").write_bytes(png(lado, i))
         label = f"{chr(65 + i // 10)} Fixture {i:03d}"
-        aliases.append(f"""  <activity-alias android:name=".Fixture{i:03d}" android:targetActivity=".Alvo"
+        aliases.append(f"""  <activity-alias android:name=".Fixture{i:03d}" android:targetActivity="android.app.Activity"
       android:exported="true" android:label="{label}" android:icon="@drawable/{nome}">
     <intent-filter><action android:name="android.intent.action.MAIN" />
       <category android:name="android.intent.category.LAUNCHER" /></intent-filter>
   </activity-alias>""")
     (pasta / "AndroidManifest.xml").write_text(f"""<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{PACOTE}">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
-<application android:label="Fixture de ícones">
-  <activity android:name=".Alvo" android:exported="false" />
+<application android:label="Fixture de ícones" android:hasCode="false">
+  <activity android:name="android.app.Activity" android:exported="false" />
 {chr(10).join(aliases)}
 </application>
 </manifest>
