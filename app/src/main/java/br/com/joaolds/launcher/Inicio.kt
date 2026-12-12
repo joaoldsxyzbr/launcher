@@ -560,9 +560,22 @@ class Inicio : Activity() {
                 letraAtiva != null -> lista.setSelectionFromTop(letraAtiva, 0)
                 posicaoSelecionada != null && selecionada != null ->
                     lista.setSelectionFromTop(posicaoSelecionada, selecionada.second)
+                restaurada != null -> posicionarAppsAposLayout(novo, posicao, deslocamento)
                 else -> lista.setSelectionFromTop(posicao, deslocamento)
             }
         }
+    }
+
+    private fun posicionarAppsAposLayout(catalogoAlvo: CatalogoProjetado, posicao: Int, deslocamento: Int) {
+        // Como no salto pelo índice, o primeiro layout do ListView pode sobrescrever a seleção.
+        lista.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                lista.viewTreeObserver.removeOnPreDrawListener(this)
+                if (tela != Tela.APPS || catalogo !== catalogoAlvo || letraAposLayout != null) return true
+                lista.setSelectionFromTop(posicao, deslocamento)
+                return false
+            }
+        })
     }
 
     private fun projetarBusca(catalogo: List<App>) = Busca.Indice(catalogo, App::nomeBusca) {
