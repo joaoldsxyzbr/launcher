@@ -80,6 +80,11 @@ class MemoriaIcones : Instrumentation() {
             registrarPss("rolagem")
             Log.i(TAG, "fixture_vistos=${vistos.size} linhas_total=$total pid=${Process.myPid()}")
 
+            // O Android pode trazer de volta a Activity existente sem reiniciar a tela.
+            // Depois de aquecer Todas as apps, saia pela navegação normal antes dos ciclos.
+            shell("input keyevent KEYCODE_BACK")
+            esperar("Início antes dos retornos") { pronta() }
+            quadro()
             val tempos = (1..20).map { ciclo ->
                 shell("am start -a android.settings.SETTINGS")
                 esperar("Configurações no retorno $ciclo") { !inicio.hasWindowFocus() }
