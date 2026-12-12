@@ -53,7 +53,7 @@ class MemoriaIcones : Instrumentation() {
             registrarPss("inicio")
             val forma = Class.forName("br.com.joaolds.launcher.Inicio\$Tela")
             val trocar = inicio.javaClass.getDeclaredMethod("trocar", forma).apply { isAccessible = true }
-            val apps = forma.enumConstants.single { it.toString() == "APPS" }
+            val apps = checkNotNull(forma.enumConstants).single { it.toString() == "APPS" }
             ui { trocar.invoke(inicio, apps) }
             esperar("catálogo sintético") { lista.adapter.count >= 240 }
             val total = ui { lista.adapter.count }
@@ -61,8 +61,13 @@ class MemoriaIcones : Instrumentation() {
             val posicoes = (0 until total step passo).toList()
             repeat(3) {
                 for (pos in posicoes + posicoes.asReversed()) {
-                    ui { lista.setSelection(pos) }
-                    esperar("rolagem para $pos") { lista.firstVisiblePosition == pos || (lista.lastVisiblePosition == total - 1 && pos >= total - lista.childCount) }
+                    // Cabeçalhos de seção não são selecionáveis: A posição proposta deve
+                    // ficar visível, não necessariamente se tornar a primeira linha.
+                    ui { lista.setSelectionFromTop(pos, 0) }
+                    quadro()
+                    esperar("rolagem para $pos") {
+                        pos in (lista.firstVisiblePosition - 1)..lista.lastVisiblePosition
+                    }
                     // Espera curta e constante para que o pipeline de ícones da janela carregue os itens.
                     SystemClock.sleep(32)
                     ui { observarVisiveis() }
