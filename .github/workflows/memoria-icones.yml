@@ -2,7 +2,7 @@ name: Laboratório de memória de ícones
 on:
   push:
     branches: [experiencia/memoria-icones]
-    paths: ['.github/workflows/memoria-icones.yml', 'testes/*catalogo_icones.py', 'app/src/androidTest/**/MemoriaIcones.kt']
+    paths: ['.github/workflows/memoria-icones.yml', 'testes/*catalogo_icones.py', 'testes/rodar-memoria-icones.sh', 'app/src/androidTest/**/MemoriaIcones.kt']
   workflow_dispatch:
 permissions:
   contents: read
