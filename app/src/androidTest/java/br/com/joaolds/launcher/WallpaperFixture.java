@@ -17,6 +17,7 @@ public final class WallpaperFixture extends Instrumentation {
     private boolean testarAtualizacao;
     private boolean modoToque = true;
     private boolean testarMedicao;
+    private boolean medirBusca;
     private long origemNs;
     private volatile MedicaoFrameFixture medicaoEmTeste;
 
@@ -46,6 +47,7 @@ public final class WallpaperFixture extends Instrumentation {
     @Override
     public void onCreate(Bundle args) {
         super.onCreate(args);
+        medirBusca = args != null && "latencia_busca".equals(args.getString("fixture"));
         testarMedicao = args != null && "medir".equals(args.getString("fixture"));
         testarIndice = args != null && "indice".equals(args.getString("fixture"));
         testarAtualizacao = args != null && "1".equals(args.getString("atualizacao"));
@@ -56,6 +58,16 @@ public final class WallpaperFixture extends Instrumentation {
     @Override
     public void onStart() {
         final Bundle status = new Bundle();
+        if (medirBusca) {
+            try {
+                BuscaLatenciaFixture.verificar(this, status);
+                finish(Activity.RESULT_OK, status);
+            } catch (AssertionError | Exception erro) {
+                status.putString("erro", android.util.Log.getStackTraceString(erro));
+                finish(Activity.RESULT_CANCELED, status);
+            }
+            return;
+        }
         if (testarMedicao) {
             try {
                 MedicaoFrameFixture.verificar(this, status);
