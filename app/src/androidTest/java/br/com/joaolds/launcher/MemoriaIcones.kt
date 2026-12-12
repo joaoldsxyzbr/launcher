@@ -42,21 +42,21 @@ class MemoriaIcones : Instrumentation() {
             inicio = startActivitySync(intent)
             lista = ui { encontrarLista(inicio.window.decorView) ?: error("ListView ausente") }
 
-            esperar { pronta() }
+            esperar("favorito inicial") { pronta() }
             quadro()
             registrarPss("inicio")
             val forma = Class.forName("br.com.joaolds.launcher.Inicio\$Tela")
             val trocar = inicio.javaClass.getDeclaredMethod("trocar", forma).apply { isAccessible = true }
             val apps = forma.enumConstants.single { it.toString() == "APPS" }
             ui { trocar.invoke(inicio, apps) }
-            esperar { lista.adapter.count >= 240 }
+            esperar("catálogo sintético") { lista.adapter.count >= 240 }
             val total = ui { lista.adapter.count }
             val passo = ui { (lista.childCount / 2).coerceAtLeast(2) }
             val posicoes = (0 until total step passo).toList()
             repeat(3) {
                 for (pos in posicoes + posicoes.asReversed()) {
                     ui { lista.setSelection(pos) }
-                    esperar { lista.firstVisiblePosition == pos || (lista.lastVisiblePosition == total - 1 && pos >= total - lista.childCount) }
+                    esperar("rolagem para $pos") { lista.firstVisiblePosition == pos || (lista.lastVisiblePosition == total - 1 && pos >= total - lista.childCount) }
                     // Espera curta e constante para que o pipeline de ícones da janela carregue os itens.
                     SystemClock.sleep(32)
                     ui { observarVisiveis() }
@@ -71,10 +71,10 @@ class MemoriaIcones : Instrumentation() {
 
             val tempos = (1..20).map { ciclo ->
                 shell("am start -a android.settings.SETTINGS")
-                esperar { !inicio.hasWindowFocus() }
+                esperar("Configurações no retorno $ciclo") { !inicio.hasWindowFocus() }
                 val t0 = SystemClock.elapsedRealtimeNanos()
                 shell("input keyevent KEYCODE_HOME")
-                esperar { pronta() }
+                esperar("favorito no retorno $ciclo") { pronta() }
                 quadro()
                 val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
                 Log.i(TAG, "retorno $ciclo $ms")
@@ -112,7 +112,12 @@ class MemoriaIcones : Instrumentation() {
     }
 
     private fun pronta() = inicio.hasWindowFocus() && !inicio.isDestroyed &&
+        rotuloNaArvore(inicio.window.decorView, "FAVORITOS") &&
         linhas().any { (nome, imagem) -> nome == titulo && imagem != null }
+
+    private fun rotuloNaArvore(view: View, texto: String): Boolean =
+        (view is TextView && view.isShown && view.text.toString() == texto) ||
+            (view is ViewGroup && (0 until view.childCount).any { rotuloNaArvore(view.getChildAt(it), texto) })
 
     private fun quadro() {
         val concluido = CountDownLatch(1)
@@ -138,10 +143,10 @@ class MemoriaIcones : Instrumentation() {
             .forEach { Log.i(TAG, "meminfo $etapa ${it.trim()}") }
     }
 
-    private fun esperar(condicao: () -> Boolean) {
+    private fun esperar(etapa: String, condicao: () -> Boolean) {
         val limite = SystemClock.elapsedRealtime() + 4000
         while (!ui(condicao)) {
-            check(SystemClock.elapsedRealtime() < limite) { "Timeout: o fluxo não chegou ao estado esperado" }
+            check(SystemClock.elapsedRealtime() < limite) { "Timeout em $etapa" }
             SystemClock.sleep(8)
         }
     }
