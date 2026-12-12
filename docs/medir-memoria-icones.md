@@ -15,6 +15,19 @@
 | [Rodada 48966764179](https://github.com/joaoldsxyzbr/launcher/actions/runs/48966764179) | 167 | 96 | 12,94 MiB (92) | 73.779 → 83.150 KiB |
 | [Rodada 48967163503](https://github.com/joaoldsxyzbr/launcher/actions/runs/48967163503) | 207 | 96 | 12,52 MiB (89) | 80.236 → 72.197 KiB |
 
-As duas séries acima terminaram sem p95 de Home. A alocação direta dos bitmaps foi observada; o PSS variou em direções opostas, então não é evidência isolada de vazamento nem de economia. A medição completa com diagnóstico está em [48967597162](https://github.com/joaoldsxyzbr/launcher/actions/runs/48967597162).
+As duas séries acima terminaram sem p95 de Home. A alocação direta dos bitmaps foi observada; o PSS variou em direções opostas, então não é evidência isolada de vazamento nem de economia. Nos quatro blocos concluídos em uma rodada posterior, a diferença de bytes diretos foi consistente; veja abaixo.
 
 Não purgar ícones em todo `onPause` nem trocar a política do cache com base nesses blocos. Uma alteração real requer benefício em um teste que transforme os mesmos ícones, verificação visual de máscaras/densidade e retorno quente sem regressão. Referências: [ConstantState](https://developer.android.com/reference/android/graphics/drawable/Drawable.ConstantState), [gerenciamento de memória](https://developer.android.com/topic/performance/memory/manage-app-memory) e [PSS por dumpsys](https://developer.android.com/tools/dumpsys).
+
+## A/B/B/A de memória completo (pós-rolagem)
+
+Dados dos quatro blocos, na ordem de execução, nos [logs do run 48967585649](https://github.com/joaoldsxyzbr/launcher/actions/runs/48967585649). O CI desse run ficou vermelho por não atingir os ciclos de Home. As memórias pós-rolagem foram coletadas **antes** do timeout e podem ser comparadas separadamente.
+
+| PNG | Ícones distintos observados | Estados | Bitmaps diretos | PSS |
+|---|---:|---:|---:|---:|
+| 192² | 207 | 96 | 12,66 MiB (90) | 68.857 KiB |
+| 96² | 205 | 96 | 3,20 MiB (91) | 102.305 KiB |
+| 96² | 219 | 96 | 3,13 MiB (89) | 70.304 KiB |
+| 192² | 219 | 96 | 12,52 MiB (89) | 119.793 KiB |
+
+Os recursos de 96px reduziram em cerca de **75%** os bytes dos bitmaps no cache. Os PSS não dão uma redução consistente nessa amostra, e isso ainda não é uma comparação entre duas políticas de cache do app. A janela do Launcher recebeu foco após Home; a instância monitorada pelo teste ficou sem foco e sem linhas. Em vez de publicar dados inválidos, o harness foi atualizado para seguir a Activity efetivamente retomada e registrar se mudou de instância. Sem p95 válido até essa correção rodar.
