@@ -45,13 +45,13 @@ resultados = []
 for arq in sorted(diretorio.glob("log-*.txt")):
     log = arq.read_text()
     tempos = re.findall(r"retorno (\d+) (\d+\.\d+)", log)
-    if [int(i) for i, _ in tempos] != list(range(1, 21)):
+    if [int(i) for i, _ in tempos] != list(range(1, len(tempos) + 1)) or len(tempos) > 20:
         raise SystemExit(f"Número/ordem incorreta de retornos em {arq}")
     meta = re.search(r"fixture_vistos=(\d+) linhas_total=(\d+) pid=(\d+)", log)
     if not meta or int(meta[1]) <= 96 or int(meta[2]) < 240:
         raise SystemExit(f"Catálogo sintético insuficiente em {arq}")
     memoria = {}
-    for etapa in ("inicio", "rolagem", "retorno20"):
+    for etapa in ("inicio", "rolagem", "apos_retornos"):
         dump = "\n".join(re.findall(r"meminfo " + etapa + r" (.*)", log))
         visivel = re.search(r"visiveis " + etapa + r" (\d+) (\d+)", log)
         cache = re.search(r"cache " + etapa + r" (\d+) (\d+) (\d+) (\d+)", log)
@@ -62,10 +62,14 @@ for arq in sorted(diretorio.glob("log-*.txt")):
                               cache_bytes_bitmaps=int(cache[3]), cache_estados_nao_bitmap=int(cache[4]))
     tempos = [float(ms) for _, ms in tempos]
     resultados.append(dict(rodada=arq.stem, fixture_vistos=int(meta[1]), linhas=int(meta[2]),
-                           p50_ms=median(tempos), p95_ms=p95(tempos), retorno_ms=tempos, memoria=memoria))
+                           p50_ms=median(tempos) if len(tempos) == 20 else None,
+                           p95_ms=p95(tempos) if len(tempos) == 20 else None,
+                           retorno_ms=tempos, memoria=memoria))
 if len(resultados) != 4:
     raise SystemExit("Esperadas quatro rodadas A/B/B/A")
 texto = json.dumps(resultados, indent=2)
 (diretorio / "resumo.json").write_text(texto + "\n")
 print(texto)
+if any(len(r["retorno_ms"]) != 20 for r in resultados):
+    raise SystemExit("Memória coletada; Home incompleto (consultar logs sem publicar p95)")
 PY
