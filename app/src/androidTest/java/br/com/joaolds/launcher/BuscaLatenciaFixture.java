@@ -39,7 +39,7 @@ final class BuscaLatenciaFixture {
             typo = tipo == 2;
             consulta = tipo == 4 ? "zzzz inexistente " + numero :
                     letra + (typo ? " Fixtuer " : tipo == 1 ? " Fíxture " : " Fixture ") + numero;
-            prefixo = tipo == 0 ? consulta.substring(0, consulta.length() - 1) : "";
+            prefixo = tipo == 0 ? consulta.substring(0, consulta.length() - 1) + "?" : "";
         }
     }
 
@@ -125,7 +125,7 @@ final class BuscaLatenciaFixture {
         Amostra sample = new Amostra(lista, entrada, caso);
         ui(i, () -> {
             entrada.setText(caso.prefixo);
-            entrada.setSelection(entrada.length());
+            entrada.setSelection(entrada.length() - ("tecla".equals(caso.modo) ? 1 : 0), entrada.length());
             if ("colar".equals(caso.modo)) {
                 ClipboardManager cli = inicio.getSystemService(ClipboardManager.class);
                 cli.setPrimaryClip(ClipData.newPlainText("fixture", caso.consulta));
@@ -207,12 +207,15 @@ final class BuscaLatenciaFixture {
                         int tipo = (rodada + t) % MODOS.length;
                         Caso c = caso(rodada, tipo);
                         long comeco = agora();
+                        long cpuInicio = android.os.Debug.threadCpuTimeNanos();
                         Object resultado = buscar.invoke(indice, c.consulta);
+                        long cpu = android.os.Debug.threadCpuTimeNanos() - cpuInicio;
                         long tempo = agora() - comeco;
+                        exigir(cpu >= 0, "Relógio de CPU indisponível");
                         int n = ((java.util.List<?>) campo(resultado, "itens")).size();
                         exigir(n == (tipo == 4 ? 0 : 1) &&
                                 (Boolean) campo(resultado, "aproximado") == c.typo, "Cálculo divergente: " + c.consulta);
-                        if (rodada >= AQUECER) android.util.Log.i("BuscaLatencia", "CPU," + c.modo + "," + c.numero + "," + tempo);
+                        if (rodada >= AQUECER) android.util.Log.i("BuscaLatencia", "CPU," + c.modo + "," + c.numero + "," + tempo + "," + cpu);
                     }
                 }
             });

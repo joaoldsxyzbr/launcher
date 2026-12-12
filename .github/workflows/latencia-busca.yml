@@ -55,13 +55,13 @@ jobs:
             adb -e shell getprop ro.build.fingerprint > medicoes/fingerprint.txt;
             adb -e install -t app/build/outputs/apk/debug/app-debug.apk;
             adb -e install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk;
-            adb -e logcat -c;
-            adb -e shell am instrument -w -e fixture latencia_busca br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture > medicoes/instrumentacao.txt;
-            adb -e logcat -d -v raw -s BuscaLatencia:I | grep -E '^(UI|CPU),' > medicoes/busca-bruto.csv;
-            cat medicoes/instrumentacao.txt;
-            grep -q 'fixture=BUSCA_LATENCIA_OK' medicoes/instrumentacao.txt;
-            python3 testes/resumir_latencia_busca.py < medicoes/busca-bruto.csv > medicoes/busca-quantis.json;
-            cat medicoes/busca-quantis.json
+            for parte in a b; do mkdir -p "medicoes/$parte"; adb -e logcat -c;
+            adb -e shell am instrument -w -e fixture latencia_busca br.com.joaolds.launcher.test/br.com.joaolds.launcher.WallpaperFixture > medicoes/$parte/instrumentacao.txt;
+            adb -e logcat -d -v raw -s BuscaLatencia:I | grep -E '^(UI|CPU),' > medicoes/$parte/busca-bruto.csv;
+            cat medicoes/$parte/instrumentacao.txt;
+            grep -q 'fixture=BUSCA_LATENCIA_OK' medicoes/$parte/instrumentacao.txt;
+            python3 testes/resumir_latencia_busca.py < medicoes/$parte/busca-bruto.csv > medicoes/$parte/busca-quantis.json;
+            echo "BLOCO=$parte"; cat medicoes/$parte/busca-quantis.json; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
