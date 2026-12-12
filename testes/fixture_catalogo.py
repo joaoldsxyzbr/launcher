@@ -14,7 +14,7 @@ def criar_manifesto(quantidade, versao=1):
     if quantidade not in CENARIOS:
         raise ValueError("Escolha um dos conjuntos sintéticos: 50, 250 ou 500.")
     raiz = ET.Element("manifest", {"package": PACOTE, ANDROID + "versionCode": str(versao)})
-    nome = "Fixture" if versao == 1 else "Atualizado"
+    nome = {1: "Fixture", 2: "Atualizado", 3: "Substituído"}[versao]
     ET.SubElement(raiz, "uses-sdk", {ANDROID + "minSdkVersion": "26", ANDROID + "targetSdkVersion": "35"})
     app = ET.SubElement(raiz, "application", {ANDROID + "label": "Launcher fixture", ANDROID + "hasCode": "false",
                                                 ANDROID + "icon": "@android:drawable/ic_menu_info_details"})
@@ -22,7 +22,7 @@ def criar_manifesto(quantidade, versao=1):
     for i in range(quantidade):
         letra = string.ascii_uppercase[i % len(string.ascii_uppercase)]
         alias = ET.SubElement(app, "activity-alias", {
-            ANDROID + "name": f".App{i:03}",
+            ANDROID + "name": f".NovoApp{i:03}" if versao == 3 else f".App{i:03}",
             ANDROID + "targetActivity": "android.app.Activity",
             ANDROID + "exported": "true",
             ANDROID + "label": f"{letra} {nome} {i:03}",
@@ -46,7 +46,7 @@ def contagens(saida):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("quantidade", type=int, choices=CENARIOS, nargs="?")
-    cli.add_argument("--versao", type=int, choices=(1, 2), default=1)
+    cli.add_argument("--versao", type=int, choices=(1, 2, 3), default=1)
     cli.add_argument("--validar", type=int, choices=(0,) + CENARIOS)
     args = cli.parse_args()
     if args.validar is not None and args.quantidade is None:
