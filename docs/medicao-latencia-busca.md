@@ -12,3 +12,17 @@ A coleta tem 32 consultas/condição (8 aquecimentos excluídos por condição),
 - **CPU**: chamada isolada a `Busca.Indice.buscar` via reflexão, exclui IME, TextWatcher, layout e renderização; inclui leve custo do método de instrumentação.
 
 Não comparar números absolutos entre runners, não extrapolar para toque físico e não tratar nomes sintéticos como amostra representativa de todos os celulares. Se o cálculo cruzar o limite de 4 ms no p95, primeiro investigar a relação com quadros lentos no mesmo AVD. Só então considerar implementar um candidato e compará-lo com baseline, intercalando o mesmo fixture no mesmo ambiente.
+
+## Primeiro ensaio validado
+
+[Run AVD Android 15 e dados brutos](https://github.com/joaoldsxyzbr/launcher/actions/runs/48966514545), com 519 atividades projetadas (500 aliases sintéticos e 19 atividades do AVD). 160 consultas UI e 160 chamadas isoladas medidas. Valores em ms, p50 / p95:
+
+| Entrada | Cálculo, relógio de parede | Primeiro frame | Segundo frame coerente |
+|---|---:|---:|---:|
+| tecla | 0.30 / 5.48 | 104.18 / 188.59 | 173.63 / 339.49 |
+| ime_acento | 0.32 / 21.58 | 93.53 / 187.16 | 190.31 / 291.70 |
+| ime_typo | 0.41 / 4.26 | 82.03 / 177.36 | 173.45 / 270.69 |
+| colar | 0.29 / 1.78 | 68.56 / 193.83 | 170.39 / 341.49 |
+| ime_ausente | 0.42 / 13.21 | 94.66 / 166.26 | 146.99 / 243.45 |
+
+O primeiro ensaio não tem atribuição de quadros lentos ao cálculo: seu relógio de parede inclui preempção/espera. Sem evidência causal ou comparativo de um candidato, produção mantida intacta. Um ensaio de controle misturando as duas fases falhou antes de medir CPU ([log](https://github.com/joaoldsxyzbr/launcher/actions/runs/48966932425)); foi detectada consulta vazia na fixture, não um defeito reproduzido no aplicativo. O controle revisado separa dois blocos desta coleta de tela, mede CPU ativa da thread e preserva os dados mesmo se a entrada automatizada falhar.
