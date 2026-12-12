@@ -39,7 +39,7 @@ final class BuscaLatenciaFixture {
             typo = tipo == 2;
             consulta = tipo == 4 ? "zzzz inexistente " + numero :
                     letra + (typo ? " Fixtuer " : tipo == 1 ? " Fíxture " : " Fixture ") + numero;
-            prefixo = tipo == 0 ? consulta.substring(0, consulta.length() - 1) + "?" : "";
+            prefixo = tipo == 0 ? consulta.substring(0, consulta.length() - 1) : "";
         }
     }
 
@@ -125,7 +125,7 @@ final class BuscaLatenciaFixture {
         Amostra sample = new Amostra(lista, entrada, caso);
         ui(i, () -> {
             entrada.setText(caso.prefixo);
-            entrada.setSelection(entrada.length() - ("tecla".equals(caso.modo) ? 1 : 0), entrada.length());
+            entrada.setSelection(entrada.length());
             if ("colar".equals(caso.modo)) {
                 ClipboardManager cli = inicio.getSystemService(ClipboardManager.class);
                 cli.setPrimaryClip(ClipData.newPlainText("fixture", caso.consulta));
@@ -149,7 +149,7 @@ final class BuscaLatenciaFixture {
                     exigir(conexao != null && conexao.commitText(caso.consulta, 1), "InputConnection recusou texto");
                 }
                 sample.enviado = agora();
-                exigir(caso.consulta.contentEquals(entrada.getText()), "UI não recebeu a consulta: " + entrada.getText());
+                exigir(caso.consulta.contentEquals(entrada.getText()), "UI não recebeu a consulta (" + caso.modo + ", " + caso.numero + ", foco=" + entrada.hasWindowFocus() + "): " + entrada.getText());
             });
             exigir(sample.fim.await(4, TimeUnit.SECONDS), "Não apareceu a lista esperada em dois frames: " + caso.consulta);
             return sample;
@@ -165,7 +165,7 @@ final class BuscaLatenciaFixture {
         return new Caso(tipo, (rodada * 11 + tipo * 71 + 3) % 500);
     }
 
-    static void verificar(Instrumentation i, Bundle status) throws InterruptedException {
+    static void verificar(Instrumentation i, Bundle status, boolean somenteCpu) throws InterruptedException {
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName("br.com.joaolds.launcher", "br.com.joaolds.launcher.Inicio")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -184,18 +184,20 @@ final class BuscaLatenciaFixture {
                 if (inscritos[0] < 500) SystemClock.sleep(40);
             }
             exigir(inscritos[0] >= 500, "Snapshot não tem 500 atividades: " + inscritos[0]);
-            ui(i, () -> {
-                chamar(inicio, "abrirBuscaComTeclado", new Class<?>[0]);
-                entrada[0] = (EditText) campo(inicio, "campo");
-                lista[0] = (ListView) campo(inicio, "lista");
-            });
-            SystemClock.sleep(350); // configuração inicial fora da janela de medição
-            for (int rodada = 0; rodada < AQUECER + REPETIR; rodada++) {
-                for (int t = 0; t < MODOS.length; t++) {
-                    int tipo = (rodada + t) % MODOS.length;
-                    Amostra sample = executar(i, inicio, entrada[0], lista[0], caso(rodada, tipo));
-                    String dados = sample.csv();
-                    if (rodada >= AQUECER) android.util.Log.i("BuscaLatencia", "UI," + dados);
+            if (!somenteCpu) {
+                ui(i, () -> {
+                    chamar(inicio, "abrirBuscaComTeclado", new Class<?>[0]);
+                    entrada[0] = (EditText) campo(inicio, "campo");
+                    lista[0] = (ListView) campo(inicio, "lista");
+                });
+                SystemClock.sleep(350); // configuração inicial fora da janela de medição
+                for (int rodada = 0; rodada < AQUECER + REPETIR; rodada++) {
+                    for (int t = 0; t < MODOS.length; t++) {
+                        int tipo = (rodada + t) % MODOS.length;
+                        Amostra sample = executar(i, inicio, entrada[0], lista[0], caso(rodada, tipo));
+                        String dados = sample.csv();
+                        if (rodada >= AQUECER) android.util.Log.i("BuscaLatencia", "UI," + dados);
+                    }
                 }
             }
             ui(i, () -> {
@@ -211,7 +213,7 @@ final class BuscaLatenciaFixture {
                         Object resultado = buscar.invoke(indice, c.consulta);
                         long cpu = android.os.Debug.threadCpuTimeNanos() - cpuInicio;
                         long tempo = agora() - comeco;
-                        exigir(cpu >= 0, "Relógio de CPU indisponível");
+                        exigir(cpuInicio > 0 && cpu >= 0, "Relógio de CPU indisponível");
                         int n = ((java.util.List<?>) campo(resultado, "itens")).size();
                         exigir(n == (tipo == 4 ? 0 : 1) &&
                                 (Boolean) campo(resultado, "aproximado") == c.typo, "Cálculo divergente: " + c.consulta);

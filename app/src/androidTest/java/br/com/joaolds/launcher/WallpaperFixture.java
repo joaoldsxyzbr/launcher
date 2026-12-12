@@ -18,6 +18,7 @@ public final class WallpaperFixture extends Instrumentation {
     private boolean modoToque = true;
     private boolean testarMedicao;
     private boolean medirBusca;
+    private boolean somenteCpu;
     private long origemNs;
     private volatile MedicaoFrameFixture medicaoEmTeste;
 
@@ -47,7 +48,8 @@ public final class WallpaperFixture extends Instrumentation {
     @Override
     public void onCreate(Bundle args) {
         super.onCreate(args);
-        medirBusca = args != null && "latencia_busca".equals(args.getString("fixture"));
+        somenteCpu = args != null && "latencia_busca_cpu".equals(args.getString("fixture"));
+        medirBusca = somenteCpu || (args != null && "latencia_busca".equals(args.getString("fixture")));
         testarMedicao = args != null && "medir".equals(args.getString("fixture"));
         testarIndice = args != null && "indice".equals(args.getString("fixture"));
         testarAtualizacao = args != null && "1".equals(args.getString("atualizacao"));
@@ -60,7 +62,7 @@ public final class WallpaperFixture extends Instrumentation {
         final Bundle status = new Bundle();
         if (medirBusca) {
             try {
-                BuscaLatenciaFixture.verificar(this, status);
+                BuscaLatenciaFixture.verificar(this, status, somenteCpu);
                 finish(Activity.RESULT_OK, status);
             } catch (AssertionError | Exception erro) {
                 status.putString("erro", android.util.Log.getStackTraceString(erro));

@@ -10,7 +10,7 @@ def percentil(amostras, q):
     dados = sorted(amostras)
     return dados[math.ceil(len(dados) * q) - 1]
 
-def resumir(linhas, modos=MODOS, tamanho=32):
+def resumir(linhas, modos=MODOS, tamanho=32, somente_cpu=False):
     pares = {m: {"UI": {}, "CPU": {}} for m in modos}
     for linha in linhas:
         if not linha.strip():
@@ -27,7 +27,8 @@ def resumir(linhas, modos=MODOS, tamanho=32):
         grupo[id_] = v
     saida = {}
     for modo, p in pares.items():
-        if len(p["UI"]) != tamanho or p["UI"].keys() != p["CPU"].keys():
+        if ((somente_cpu and (len(p["CPU"]) != tamanho or p["UI"])) or
+                (not somente_cpu and (len(p["UI"]) != tamanho or p["UI"].keys() != p["CPU"].keys()))):
             raise ValueError(f"Coorte incompleta: {modo}")
         medidas = dict(zip(MEDIDAS, zip(*p["UI"].values())))
         medidas["cpu_parede_ns"] = [v[0] for v in p["CPU"].values()]
@@ -39,4 +40,4 @@ def resumir(linhas, modos=MODOS, tamanho=32):
     return saida
 
 if __name__ == "__main__":
-    print(json.dumps(resumir(sys.stdin), indent=2))
+    print(json.dumps(resumir(sys.stdin, somente_cpu=sys.argv[1:] == ['--somente-cpu']), indent=2))
