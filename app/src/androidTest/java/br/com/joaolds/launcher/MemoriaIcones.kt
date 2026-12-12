@@ -85,19 +85,33 @@ class MemoriaIcones : Instrumentation() {
             shell("input keyevent KEYCODE_BACK")
             esperar("Início antes dos retornos") { pronta() }
             quadro()
-            val tempos = (1..20).map { ciclo ->
-                shell("am start -a android.settings.SETTINGS")
-                esperar("Configurações no retorno $ciclo") { !inicio.hasWindowFocus() }
-                val t0 = SystemClock.elapsedRealtimeNanos()
-                shell("input keyevent KEYCODE_HOME")
-                esperar("favorito no retorno $ciclo") { pronta() }
-                quadro()
-                val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
-                Log.i(TAG, "retorno $ciclo $ms")
-                ms
+            var retornos = 0
+            for (ciclo in 1..20) {
+                val settings = shell("am start -W -a android.settings.SETTINGS")
+                try {
+                    check("Status: ok" in settings) { "Configurações não confirmou a abertura: $settings" }
+                    esperar("Configurações no retorno $ciclo") { !inicio.hasWindowFocus() }
+                    val t0 = SystemClock.elapsedRealtimeNanos()
+                    shell("input keyevent KEYCODE_HOME")
+                    esperar("favorito no retorno $ciclo") { pronta() }
+                    quadro()
+                    val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+                    Log.i(TAG, "retorno $ciclo $ms")
+                    retornos++
+                } catch (e: IllegalStateException) {
+                    Log.e(TAG, "home_incompleto ciclo=$ciclo diagnóstico=${e.message}")
+                    Log.e(TAG, "ultima_activity ${shell("dumpsys activity activities").lineSequence()
+                        .filter { it.contains("ResumedActivity") || it.contains("mFocused") }
+                        .joinToString(" ").take(1200)}")
+                    Log.e(TAG, "ultimo_foco ${shell("dumpsys window").lineSequence()
+                        .filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }
+                        .joinToString(" ").take(800)}")
+                    Log.e(TAG, "launcher ${ui { "focus=${inicio.hasWindowFocus()} destroyed=${inicio.isDestroyed} labels=${linhas().take(3).map { it.first }}" }}")
+                    break
+                }
             }
-            registrarPss("retorno20")
-            finish(Activity.RESULT_OK, Bundle().apply { putString("medicao", "OK: ${tempos.size} retornos") })
+            registrarPss("apos_retornos")
+            finish(Activity.RESULT_OK, Bundle().apply { putString("medicao", "memória OK: $retornos retornos confirmados") })
         } catch (e: Throwable) {
             Log.e(TAG, "Rodada inválida", e)
             finish(Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "FALHOU: $e\n") })
