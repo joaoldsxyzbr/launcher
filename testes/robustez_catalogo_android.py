@@ -16,9 +16,16 @@ def pid():
 
 
 def tela_apps(letra="M"):
-    tocar(encontrar(lambda n: n.get("content-desc") == f"Ir para {letra}", f"índice {letra}"))
-    assert letra in aguardar_lista(letra)[:5], f"{letra} deve ficar próxima do topo"
-    texto("Todos os apps")
+    # Depois de instalar a fixture, a régua é redimensionada no primeiro layout.
+    # Só estabilizar a pré-condição inicial; o teste de restauração não toca na régua.
+    visiveis = []
+    for _ in range(3):
+        tocar(encontrar(lambda n: n.get("content-desc") == f"Ir para {letra}", f"índice {letra}"))
+        texto("Todos os apps")
+        visiveis = textos_visiveis_lista()
+        if letra in visiveis[:5]:
+            return
+    raise AssertionError(f"pré-condição: índice não posicionou {letra!r}: {visiveis!r}")
 
 
 def tem_apps():
@@ -162,6 +169,7 @@ def home_reseta():
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     encontrar(lambda n: n.get("text") in {"PARA COMEÇAR", "FAVORITOS"}, "Home deve reabrir Início")
     assert not tem_apps(), "Home manteve lista apesar do reset deliberado"
+    print("Home deliberado voltou ao Início", flush=True)
 
 
 def executar(v1, v2, v3):
