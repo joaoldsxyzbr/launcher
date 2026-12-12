@@ -3,7 +3,7 @@ name: Prévia do launcher Android
 on:
   workflow_dispatch:
   push:
-    branches: [experiencia/organizacao, experiencia/desempenho, experiencia/previa-unificada, trabalho/catalogo-incremental, experiencia/launcher-catalogo-medido, experiencia/configuracoes-categorias, experiencia/configuracoes-controles]
+    branches: [experiencia/organizacao, experiencia/desempenho, experiencia/previa-unificada, trabalho/catalogo-incremental, experiencia/launcher-catalogo-medido, experiencia/configuracoes-categorias, experiencia/configuracoes-controles, experiencia/robustez-catalogo]
     paths: ["app/**", "testes/**", ".github/workflows/previa-android.yml"]
 
 permissions:
@@ -107,9 +107,13 @@ jobs:
             python3 testes/catalogo_invalidacao_android.py || resultado=1;
             bash testes/gerar-fixture-catalogo.sh 50 "$RUNNER_TEMP/catalogo-50-v2.apk" "$RUNNER_TEMP/catalogo-fixture.p12" 2 &&
             python3 testes/catalogo_incremental_android.py "$RUNNER_TEMP/catalogo-50.apk" "$RUNNER_TEMP/catalogo-50-v2.apk" || resultado=1;
+            if [ "${GITHUB_REF_NAME}" = 'experiencia/robustez-catalogo' ]; then
+              bash testes/gerar-fixture-catalogo.sh 50 "$RUNNER_TEMP/catalogo-50-v3.apk" "$RUNNER_TEMP/catalogo-fixture.p12" 3 &&
+              python3 testes/robustez_catalogo_android.py "$RUNNER_TEMP/catalogo-50.apk" "$RUNNER_TEMP/catalogo-50-v2.apk" "$RUNNER_TEMP/catalogo-50-v3.apk" || resultado=1;
+            fi;
             exit "$resultado"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && github.ref_name != 'experiencia/configuracoes-categorias' && github.ref_name != 'experiencia/configuracoes-controles' }}
+        if: ${{ !cancelled() && github.ref_name != 'experiencia/configuracoes-categorias' && github.ref_name != 'experiencia/configuracoes-controles' && github.ref_name != 'experiencia/robustez-catalogo' }}
         with:
           name: launcher-previa-android-15
           path: |
