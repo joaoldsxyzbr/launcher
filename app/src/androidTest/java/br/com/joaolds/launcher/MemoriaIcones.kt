@@ -70,11 +70,10 @@ class MemoriaIcones : Instrumentation() {
                     // Cabeçalhos de seção não são selecionáveis: A posição proposta deve
                     // ficar visível, não necessariamente se tornar a primeira linha.
                     ui { lista.setSelectionFromTop(pos, 0) }
-                    quadro()
                     // A própria lista pode normalizar posições. A cobertura mínima é
                     // verificada pelos ícones realmente desenhados, não pelo índice pedido.
                     // Espera curta e constante para que o pipeline de ícones da janela carregue os itens.
-                    SystemClock.sleep(32)
+                    SystemClock.sleep(50)
                     ui { observarVisiveis() }
                 }
                 swipe(true)
