@@ -123,6 +123,7 @@ class Inicio : Activity() {
     private var tituloData: TextView? = null
     private var campo: EditText? = null
     private var tela = Tela.INICIO
+    private var posicaoAppsRestaurada: Bundle? = null
     private class CatalogoProjetado(
         val instalados: List<App>,
         val visivel: CatalogoSnapshot<App, Linha>,
@@ -188,6 +189,7 @@ class Inicio : Activity() {
             it.name == prefs.getString("densidade_lista", null)
         } ?: Densidade.PADRAO
         componenteParaIcone = savedInstanceState?.getString("componente_para_icone")
+        posicaoAppsRestaurada = savedInstanceState?.getBundle("posicao_apps")
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         val janela = FrameLayout(this)
         fundoDoLauncher = janela
@@ -273,7 +275,7 @@ class Inicio : Activity() {
                 }
             }
         }
-        trocar(Tela.INICIO)
+        trocar(if (posicaoAppsRestaurada == null) Tela.INICIO else Tela.APPS)
         catalogoMonitorado = runCatching {
             getSystemService(LauncherApps::class.java).registerCallback(monitorCatalogo, relogio)
         }.isSuccess
@@ -299,6 +301,16 @@ class Inicio : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        if (tela == Tela.APPS) {
+            val posicao = lista.firstVisiblePosition
+            val linha = linhas.getOrNull(posicao)?.takeUnless { it.aviso }
+            outState.putBundle("posicao_apps", posicaoAppsRestaurada ?: Bundle().apply {
+                putString("app", linha?.app?.chave)
+                putString("letra", linha?.app?.letra ?: linha?.titulo)
+                putInt("posicao", posicao)
+                putInt("topo", lista.getChildAt(0)?.top?.minus(lista.paddingTop) ?: 0)
+            })
+        }
         configuracoes?.takeIf { it.isShowing }?.let {
             outState.putString("configuracoes_rota", it.rota)
             outState.putBoolean("configuracoes_busca_vazia", configuracoesOrigemBuscaVazia)
@@ -524,9 +536,12 @@ class Inicio : Activity() {
 
     private fun publicarCatalogo(novo: CatalogoProjetado) {
         val naLista = tela == Tela.APPS
-        val primeira = lista.firstVisiblePosition
-        val ancora = if (naLista) linhas.getOrNull(primeira) else null
-        val deslocamento = lista.getChildAt(0)?.top?.minus(lista.paddingTop) ?: 0
+        // A primeira publicação troca a linha de carregamento pelo catálogo real.
+        val restaurada = posicaoAppsRestaurada.also { posicaoAppsRestaurada = null }
+        val primeira = restaurada?.getInt("posicao") ?: lista.firstVisiblePosition
+        val ancora = if (naLista && restaurada == null) linhas.getOrNull(primeira) else null
+        val deslocamento = restaurada?.getInt("topo")
+            ?: lista.getChildAt(0)?.top?.minus(lista.paddingTop) ?: 0
         // Em modo teclado, setSelectionFromTop também altera a seleção, não só a rolagem.
         val selecionada = if (naLista && !lista.isInTouchMode) {
             val chave = linhas.getOrNull(lista.selectedItemPosition)?.app?.chave
@@ -537,8 +552,8 @@ class Inicio : Activity() {
         atualizarLinhas()
         if (naLista && letraAposLayout == null && linhas.isNotEmpty()) {
             val letraAtiva = ultimaLetra.takeIf { segueIndice }?.let(secoes::get)
-            val posicao = ancora?.app?.chave?.let(novo.visivel.posicoes::get)
-                ?: ancora?.titulo?.let(secoes::get)
+            val posicao = (restaurada?.getString("app") ?: ancora?.app?.chave)?.let(novo.visivel.posicoes::get)
+                ?: (restaurada?.getString("letra") ?: ancora?.titulo)?.let(secoes::get)
                 ?: primeira.coerceIn(0, linhas.lastIndex)
             val posicaoSelecionada = selecionada?.first?.let(novo.visivel.posicoes::get)
             when {
@@ -566,7 +581,10 @@ class Inicio : Activity() {
         val mudouTela = tela != nova
         tela = nova
         if (nova != Tela.INICIO) grupoAberto = null
-        if (nova != Tela.APPS) letraAposLayout = null
+        if (nova != Tela.APPS) {
+            letraAposLayout = null
+            posicaoAppsRestaurada = null
+        }
         faixaBusca.visibility = if (nova == Tela.INICIO) View.VISIBLE else View.GONE
         campo = null
         tituloHora = null

@@ -1,5 +1,4 @@
 """Regressões reais de pacote e de ciclo de vida no AVD Android 15."""
-import re
 import subprocess
 import sys
 import time
@@ -16,9 +15,9 @@ def pid():
     return subprocess.run(["adb", "shell", "pidof", LAUNCHER], capture_output=True, timeout=10).stdout.decode().strip()
 
 
-def tela_apps():
-    tocar(encontrar(lambda n: n.get("content-desc") == "Ir para M", "índice M"))
-    aguardar_lista("M", ancora="M")
+def tela_apps(letra="M"):
+    tocar(encontrar(lambda n: n.get("content-desc") == f"Ir para {letra}", f"índice {letra}"))
+    assert letra in aguardar_lista(letra)[:5], f"{letra} deve ficar próxima do topo"
     texto("Todos os apps")
 
 
@@ -27,13 +26,31 @@ def tem_apps():
 
 
 def verificar_ancora(contexto):
-    assert tem_apps(), f"{contexto}: Apps não foi restaurado"
-    aguardar_lista("M", ancora="M")
+    encontrar(lambda n: n.get("text") == "Todos os apps", f"{contexto}: Apps restaurado", segundos=15)
+    assert "M" in aguardar_lista("M")[:5], f"{contexto}: posição fora da região M"
     print(f"{contexto}: Apps e âncora M preservados", flush=True)
 
 
 def instalar(apk, substituir=False):
     assert b"Success" in adb("install", "--no-streaming", "-t", *(["-r"] if substituir else []), apk)
+
+
+def selecionado():
+    for lista in arvore().iter("node"):
+        if lista.get("class") == "android.widget.ListView":
+            for linha in lista.findall("node"):
+                if linha.get("selected") == "true":
+                    return next((n.get("text") for n in linha.iter("node") if n.get("text")), None)
+    return None
+
+
+def teclado_selecionar(rotulo):
+    # A primeira tecla pode apenas sair do modo toque e devolver foco à lista.
+    for direcao in ("DPAD_DOWN", "DPAD_DOWN", "DPAD_UP", "DPAD_DOWN", "DPAD_UP"):
+        if selecionado() == rotulo:
+            return
+        adb("shell", "input", "keyevent", direcao)
+    assert selecionado() == rotulo, f"pré-condição: foco por teclado em {rotulo!r}, obtido {selecionado()!r}"
 
 
 def substituir(v1, v2, v3):
@@ -46,47 +63,75 @@ def substituir(v1, v2, v3):
         voltar()
         aguardar_lista(A1)
         tela_apps()
+        teclado_selecionar(A1)
         antes = pid()
         instalar(v2, substituir=True)
-        aguardar_lista(A2, sem=A1, ancora="M")
+        aguardar_lista(A2, sem=A1)
+        assert selecionado() == A2, f"upgrade perdeu foco no componente: {selecionado()!r}"
         assert pid() == antes, "upgrade reiniciou o Launcher"
         voltar()
         aguardar_lista(A2, sem=A1)
         tela_apps()
         instalar(v3, substituir=True)
-        aguardar_lista(A3, sem=A2, ancora="M")
+        assert "M" in aguardar_lista(A3, sem=A2)[:5], "troca de componente deslocou a lista"
         voltar()
         assert not ({A1, A2, A3} & set(textos_visiveis_lista())), "favorito antigo virou outro componente"
-        tela_apps()
+        tela_apps("C")
     finally:
         assert b"Success" in adb("uninstall", PACOTE)
     assert pid() == antes, "remoção reiniciou o Launcher"
-    assert A3 not in textos_visiveis_lista(), "componente removido ainda está visível"
+    aguardar_lista("Chrome", sem="C Substituído 002", ancora="C")
+    assert tem_apps(), "remoção saiu da lista de apps"
     voltar()
     assert not ({A1, A2, A3} & set(textos_visiveis_lista())), "favorito removido segue visível"
     print("Pacote: instalação, upgrade com componente idêntico, troca de componente e remoção verificadas", flush=True)
 
 
 def inclinacao():
-    raiz = next(arvore().iter("node"))
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", raiz.get("bounds")))
-    return x2 - x1 > y2 - y1
+    return int(arvore().attrib["rotation"]) in {1, 3}
+
+
+def girar(horizontal):
+    adb("shell", "wm", "user-rotation", "lock", "1" if horizontal else "0")
+    prazo = time.monotonic() + 20
+    while inclinacao() != horizontal:
+        assert time.monotonic() < prazo, "Android não aplicou a rotação"
 
 
 def rotacao():
     tela_apps()
     assert not inclinacao(), "pré-condição: tela em retrato"
     try:
-        adb("shell", "wm", "user-rotation", "lock", "1")
-        prazo = time.monotonic() + 20
-        while not inclinacao():
-            assert time.monotonic() < prazo, "Android não aplicou a rotação"
+        girar(True)
         verificar_ancora("Mudança de configuração")
     finally:
-        adb("shell", "wm", "user-rotation", "lock", "0")
-        prazo = time.monotonic() + 20
-        while inclinacao():
-            assert time.monotonic() < prazo, "Android não voltou a retrato"
+        girar(False)
+
+
+def descartar_transitorios():
+    tela_apps()
+    x, y = centro(texto(A1))
+    deslizar(x, y, x, y, 900)
+    texto("Renomear no launcher")
+    try:
+        girar(True)
+        verificar_ancora("Mudança de configuração com menu aberto")
+        assert not any(n.get("text") == "Renomear no launcher" for n in arvore().iter("node"))
+    finally:
+        girar(False)
+    voltar()
+    tocar(encontrar(lambda n: n.get("content-desc") == "Configurações", "Configurações"))
+    tocar(texto("Pesquisar aplicativos"))
+    tocar(encontrar(lambda n: n.get("class") == "android.widget.EditText", "campo da busca"))
+    adb("shell", "input", "text", "consulta_nao_persistida")
+    texto("consulta_nao_persistida")
+    try:
+        girar(True)
+        encontrar(lambda n: n.get("text") in {"PARA COMEÇAR", "FAVORITOS"}, "Busca não deve ser restaurada")
+        assert not any(n.get("class") == "android.widget.EditText" for n in arvore().iter("node"))
+    finally:
+        girar(False)
+    print("Mudança de configuração não restaura menu de app, consulta ou foco do teclado", flush=True)
 
 
 def morte_em_fundo():
@@ -102,14 +147,20 @@ def morte_em_fundo():
         time.sleep(.5)
     voltar()
     aguardar_janela(lambda janela: LAUNCHER in janela, "task do Launcher não retomada")
-    assert pid() and pid() != antes, f"PID não mudou de {antes!r}"
+    prazo = time.monotonic() + 15
+    novo = pid()
+    while not novo or novo == antes:
+        assert time.monotonic() < prazo, f"PID não mudou de {antes!r}: {novo!r}"
+        time.sleep(.3)
+        novo = pid()
+    print(f"Processo encerrado com am kill e PID alterado: {antes} → {novo}", flush=True)
     verificar_ancora("Processo retomado pelo Voltar após am kill")
 
 
 def home_reseta():
     tela_apps()
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    encontrar(lambda n: n.get("text") == "PARA COMEÇAR", "Home deve reabrir Início")
+    encontrar(lambda n: n.get("text") in {"PARA COMEÇAR", "FAVORITOS"}, "Home deve reabrir Início")
     assert not tem_apps(), "Home manteve lista apesar do reset deliberado"
 
 
@@ -124,7 +175,7 @@ def executar(v1, v2, v3):
         erros.append(f"Pacote: {erro}")
     instalar(v1)
     try:
-        for caso in (rotacao, morte_em_fundo, home_reseta):
+        for caso in (rotacao, morte_em_fundo, home_reseta, descartar_transitorios):
             adb("shell", "am", "start", "-W", "-n", APP)
             try:
                 caso()
