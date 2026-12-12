@@ -3,6 +3,10 @@ set -euo pipefail
 pacote=br.com.joaolds.launcher
 fixture=br.com.joaolds.fixtureicones
 dir=resultados-memoria-icones
+# Não permite instalar, trocar o Início padrão ou limpar dados em aparelhos reais.
+case "$(adb get-serialno)" in emulator-*) ;; *) echo "Somente AVD dedicado" >&2; exit 2;; esac
+test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 35
 mkdir -p "$dir"
 git rev-parse HEAD > "$dir/sha.txt"
 adb shell getprop ro.build.fingerprint > "$dir/android.txt"
@@ -45,12 +49,17 @@ for arq in sorted(diretorio.glob("log-*.txt")):
         raise SystemExit(f"Número/ordem incorreta de retornos em {arq}")
     meta = re.search(r"fixture_vistos=(\d+) linhas_total=(\d+) pid=(\d+)", log)
     if not meta or int(meta[1]) <= 96 or int(meta[2]) < 240:
-        raise SystemExit(f"Catálogo fenotípico insuficiente em {arq}")
+        raise SystemExit(f"Catálogo sintético insuficiente em {arq}")
     memoria = {}
     for etapa in ("inicio", "rolagem", "retorno20"):
         dump = "\n".join(re.findall(r"meminfo " + etapa + r" (.*)", log))
         visivel = re.search(r"visiveis " + etapa + r" (\d+) (\d+)", log)
-        memoria[etapa] = dict(extrair_pss(dump), bitmaps_visiveis=int(visivel[1]), bytes_visiveis=int(visivel[2]))
+        cache = re.search(r"cache " + etapa + r" (\d+) (\d+) (\d+) (\d+)", log)
+        if not cache or not visivel:
+            raise SystemExit(f"Snapshots de bitmaps faltando em {arq} ({etapa})")
+        memoria[etapa] = dict(extrair_pss(dump), bitmaps_visiveis=int(visivel[1]), bytes_visiveis=int(visivel[2]),
+                              cache_entradas=int(cache[1]), cache_bitmaps=int(cache[2]),
+                              cache_bytes_bitmaps=int(cache[3]), cache_estados_nao_bitmap=int(cache[4]))
     tempos = [float(ms) for _, ms in tempos]
     resultados.append(dict(rodada=arq.stem, fixture_vistos=int(meta[1]), linhas=int(meta[2]),
                            p50_ms=median(tempos), p95_ms=p95(tempos), retorno_ms=tempos, memoria=memoria))
