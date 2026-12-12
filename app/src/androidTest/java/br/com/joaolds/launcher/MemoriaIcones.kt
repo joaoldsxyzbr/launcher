@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.Process
@@ -40,6 +41,11 @@ class MemoriaIcones : Instrumentation() {
                 .setClassName(contexto.packageName, "br.com.joaolds.launcher.Inicio")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             inicio = startActivitySync(intent)
+            val aliases = contexto.packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setPackage("br.com.joaolds.fixtureicones"), 0
+            ).map { it.activityInfo.name }.toSet()
+            check(aliases.size == 240) { "Somente ${aliases.size} aliases encontrados" }
             lista = ui { encontrarLista(inicio.window.decorView) ?: error("ListView ausente") }
 
             esperar("favorito inicial") { pronta() }
@@ -138,6 +144,20 @@ class MemoriaIcones : Instrumentation() {
             linhas().forEach { (_, bitmap) -> if (bitmap != null) dedup[bitmap] = true }
             dedup.size to dedup.keys.sumOf { it.allocationByteCount.toLong() }
         }
+        val cache = ui {
+            val fila = campo(inicio, "filaIcones") ?: error("Fila ausente")
+            val entradas = campo(fila, "memoria") as Map<*, *>
+            check(entradas.size <= 96) { "Cache ultrapassou 96 entradas" }
+            val bitmaps = IdentityHashMap<Bitmap, Boolean>()
+            var naoBitmaps = 0
+            for (entrada in entradas.values.filterNotNull()) {
+                val estado = campo(entrada, "valor") as? Drawable.ConstantState ?: continue
+                val bitmap = (estado.newDrawable(inicio.resources) as? BitmapDrawable)?.bitmap
+                if (bitmap != null) bitmaps[bitmap] = true else naoBitmaps++
+            }
+            listOf(entradas.size, bitmaps.size, bitmaps.keys.sumOf { it.allocationByteCount.toLong() }, naoBitmaps)
+        }
+        Log.i(TAG, "cache $etapa ${cache.joinToString(" ")}")
         Log.i(TAG, "visiveis $etapa ${bitmaps.first} ${bitmaps.second}")
         texto.lineSequence().filter { Regex("^\\s*(Native Heap|Java Heap|Graphics|TOTAL PSS):").containsMatchIn(it) }
             .forEach { Log.i(TAG, "meminfo $etapa ${it.trim()}") }
@@ -160,6 +180,9 @@ class MemoriaIcones : Instrumentation() {
     private fun shell(comando: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(comando))
             .bufferedReader().use { it.readText() }
+
+    private fun campo(alvo: Any, nome: String): Any? =
+        alvo.javaClass.getDeclaredField(nome).apply { isAccessible = true }.get(alvo)
 
     private fun encontrarLista(view: View): ListView? {
         if (view is ListView) return view
