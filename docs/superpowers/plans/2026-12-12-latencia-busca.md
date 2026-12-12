@@ -1,0 +1,8 @@
+# Medir a latência da busca do Launcher
+
+**Objetivo:** decidir com evidência se a busca precisa sair da thread da tela. Base `850d7c23e253c6e277f4bb092b9e4064a3906c76`. Branch isolada, sem alterações de visual, permissões, serviços, main ou releases.
+
+1. Verificar o fluxo real de busca e a infraestrutura de teste. Criar um harness de teste para o Android 15 (API 35), sem instrumentar a build de produção, com catálogo determinístico de 400 apps sintéticos. Aferir tecla→resultado estável em dois frames e o custo do cálculo isolado; medir consultas novas, acentos, erro de digitação e colagem. Separar tempo de injeção automatizada/IME do tempo da UI; nenhum resultado será anunciado como latência de toque físico.
+2. Conferir consultas e quantis com testes: cenários devem chegar à lista correta ou ao estado sem resultado; p50/p95 por cenário, amostras, aquecimento e regras de descarte registradas. Executar pelo workflow manual isolado e guardar dados brutos.
+3. Prosseguir para worker latest-wins somente se o cálculo na thread de UI ocupar parcela material e reproduzível do orçamento de quadro (p95 ≥4 ms, mais evidência de contribuição para quadros lentos). Caso contrário, manter produção idêntica. Se houver candidato, repetir baseline/candidato intercalados no mesmo AVD e fixture, nunca comparar runners distintos como ganho.
+4. Antes de mudar produção, executar testes negativos para consulta rápida, troca de catálogo, sair/voltar e Enter durante busca. Só publicar resultado da busca atual + geração do catálogo; Enter não abre resultado antigo ou sugestão tolerante; índice/cache confinados, sem debounce arbitrário. Verificar diffs e documentar a decisão e limites do laboratório.
