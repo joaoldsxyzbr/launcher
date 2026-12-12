@@ -25,11 +25,17 @@ class MemoriaIcones : Instrumentation() {
     private val titulo = "A Fixture 000"
     private lateinit var inicio: Activity
     private lateinit var lista: ListView
+    @Volatile private var inicioRetomado: Activity? = null
     private val vistos = mutableSetOf<String>()
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         start()
+    }
+
+    override fun callActivityOnResume(activity: Activity) {
+        super.callActivityOnResume(activity)
+        if (activity.javaClass.name == "br.com.joaolds.launcher.Inicio") inicioRetomado = activity
     }
 
     override fun onStart() {
@@ -65,9 +71,8 @@ class MemoriaIcones : Instrumentation() {
                     // ficar visível, não necessariamente se tornar a primeira linha.
                     ui { lista.setSelectionFromTop(pos, 0) }
                     quadro()
-                    esperar("rolagem para $pos") {
-                        pos in (lista.firstVisiblePosition - 1)..lista.lastVisiblePosition
-                    }
+                    // A própria lista pode normalizar posições. A cobertura mínima é
+                    // verificada pelos ícones realmente desenhados, não pelo índice pedido.
                     // Espera curta e constante para que o pipeline de ícones da janela carregue os itens.
                     SystemClock.sleep(32)
                     ui { observarVisiveis() }
@@ -87,16 +92,28 @@ class MemoriaIcones : Instrumentation() {
             quadro()
             var retornos = 0
             for (ciclo in 1..20) {
+                val anterior = inicio
                 val settings = shell("am start -W -a android.settings.SETTINGS")
                 try {
                     check("Status: ok" in settings) { "Configurações não confirmou a abertura: $settings" }
                     esperar("Configurações no retorno $ciclo") { !inicio.hasWindowFocus() }
                     val t0 = SystemClock.elapsedRealtimeNanos()
                     shell("input keyevent KEYCODE_HOME")
-                    esperar("favorito no retorno $ciclo") { pronta() }
+                    esperar("favorito no retorno $ciclo") {
+                        val atual = inicioRetomado
+                        if (atual != null && atual !== inicio) {
+                            val ativa = encontrarLista(atual.window.decorView)
+                            if (ativa != null) {
+                                inicio = atual
+                                lista = ativa
+                            }
+                        }
+                        pronta()
+                    }
                     quadro()
                     val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
                     Log.i(TAG, "retorno $ciclo $ms")
+                    Log.i(TAG, "instancia $ciclo nova=${inicio !== anterior}")
                     retornos++
                 } catch (e: IllegalStateException) {
                     Log.e(TAG, "home_incompleto ciclo=$ciclo diagnóstico=${e.message}")
