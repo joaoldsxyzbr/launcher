@@ -1,0 +1,168 @@
+package br.com.joaolds.launcher
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.ListView
+import android.widget.TextView
+import java.util.IdentityHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Executado apenas no AVD do laboratório. Nunca incluído no APK do usuário. */
+class MemoriaIcones : Instrumentation() {
+    private val titulo = "A Fixture 000"
+    private lateinit var inicio: Activity
+    private lateinit var lista: ListView
+    private val vistos = mutableSetOf<String>()
+
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        start()
+    }
+
+    override fun onStart() {
+        try {
+            val contexto = targetContext
+            check(contexto.getSharedPreferences("launcher", 0).edit()
+                .putString("favoritos", "br.com.joaolds.fixtureicones/.Fixture000").commit())
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .setClassName(contexto.packageName, "br.com.joaolds.launcher.Inicio")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            inicio = startActivitySync(intent)
+            lista = ui { encontrarLista(inicio.window.decorView) ?: error("ListView ausente") }
+
+            esperar { pronta() }
+            quadro()
+            registrarPss("inicio")
+            val forma = Class.forName("br.com.joaolds.launcher.Inicio\$Tela")
+            val trocar = inicio.javaClass.getDeclaredMethod("trocar", forma).apply { isAccessible = true }
+            val apps = forma.enumConstants.single { it.toString() == "APPS" }
+            ui { trocar.invoke(inicio, apps) }
+            esperar { lista.adapter.count >= 240 }
+            val total = ui { lista.adapter.count }
+            val passo = ui { (lista.childCount / 2).coerceAtLeast(2) }
+            val posicoes = (0 until total step passo).toList()
+            repeat(3) {
+                for (pos in posicoes + posicoes.asReversed()) {
+                    ui { lista.setSelection(pos) }
+                    esperar { lista.firstVisiblePosition == pos || (lista.lastVisiblePosition == total - 1 && pos >= total - lista.childCount) }
+                    // Espera curta e constante para que o pipeline de ícones da janela carregue os itens.
+                    SystemClock.sleep(32)
+                    ui { observarVisiveis() }
+                }
+                swipe(true)
+                swipe(false)
+            }
+            check(vistos.size > 96) { "Somente ${vistos.size} ícones sintéticos renderizados" }
+            SystemClock.sleep(350)
+            registrarPss("rolagem")
+            Log.i(TAG, "fixture_vistos=${vistos.size} linhas_total=$total pid=${Process.myPid()}")
+
+            val tempos = (1..20).map { ciclo ->
+                shell("am start -a android.settings.SETTINGS")
+                esperar { !inicio.hasWindowFocus() }
+                val t0 = SystemClock.elapsedRealtimeNanos()
+                shell("input keyevent KEYCODE_HOME")
+                esperar { pronta() }
+                quadro()
+                val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+                Log.i(TAG, "retorno $ciclo $ms")
+                ms
+            }
+            registrarPss("retorno20")
+            finish(Activity.RESULT_OK, Bundle().apply { putString("medicao", "OK: ${tempos.size} retornos") })
+        } catch (e: Throwable) {
+            Log.e(TAG, "Rodada inválida", e)
+            finish(Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "FALHOU: $e\n") })
+        }
+    }
+
+    private fun swipe(baixo: Boolean) {
+        val c = ui {
+            val p = IntArray(2)
+            lista.getLocationOnScreen(p)
+            intArrayOf(p[0] + lista.width / 2, p[1] + lista.height / 3, p[1] + 2 * lista.height / 3)
+        }
+        val (de, ate) = if (baixo) c[2] to c[1] else c[1] to c[2]
+        shell("input swipe ${c[0]} $de ${c[0]} $ate 220")
+        SystemClock.sleep(200)
+    }
+
+    private fun observarVisiveis() {
+        linhas().forEach { (nome, bitmap) -> if (bitmap != null && nome.contains(" Fixture ")) vistos.add(nome) }
+    }
+
+    private fun linhas(): List<Pair<String, Bitmap?>> = (0 until lista.childCount).mapNotNull { i ->
+        val linha = lista.getChildAt(i) as? ViewGroup ?: return@mapNotNull null
+        val nome = linha.getChildAt(1) as? TextView ?: return@mapNotNull null
+        val imagem = linha.getChildAt(0) as? ImageView ?: return@mapNotNull null
+        if (!linha.isShown || linha.bottom <= 0 || linha.top >= lista.height) return@mapNotNull null
+        nome.text.toString() to (imagem.drawable as? BitmapDrawable)?.bitmap
+    }
+
+    private fun pronta() = inicio.hasWindowFocus() && !inicio.isDestroyed &&
+        linhas().any { (nome, imagem) -> nome == titulo && imagem != null }
+
+    private fun quadro() {
+        val concluido = CountDownLatch(1)
+        ui {
+            val decor = inicio.window.decorView
+            check(decor.isHardwareAccelerated)
+            decor.viewTreeObserver.registerFrameCommitCallback { concluido.countDown() }
+            decor.invalidate()
+        }
+        check(concluido.await(3, TimeUnit.SECONDS)) { "Frame não confirmado" }
+    }
+
+    private fun registrarPss(etapa: String) {
+        val texto = shell("dumpsys meminfo ${Process.myPid()}")
+        check(Regex("TOTAL PSS:\\s+\\d+").containsMatchIn(texto))
+        val bitmaps = ui {
+            val dedup = IdentityHashMap<Bitmap, Boolean>()
+            linhas().forEach { (_, bitmap) -> if (bitmap != null) dedup[bitmap] = true }
+            dedup.size to dedup.keys.sumOf { it.allocationByteCount.toLong() }
+        }
+        Log.i(TAG, "visiveis $etapa ${bitmaps.first} ${bitmaps.second}")
+        texto.lineSequence().filter { Regex("^\\s*(Native Heap|Java Heap|Graphics|TOTAL PSS):").containsMatchIn(it) }
+            .forEach { Log.i(TAG, "meminfo $etapa ${it.trim()}") }
+    }
+
+    private fun esperar(condicao: () -> Boolean) {
+        val limite = SystemClock.elapsedRealtime() + 4000
+        while (!ui(condicao)) {
+            check(SystemClock.elapsedRealtime() < limite) { "Timeout: o fluxo não chegou ao estado esperado" }
+            SystemClock.sleep(8)
+        }
+    }
+
+    private fun <T> ui(bloco: () -> T): T {
+        var resultado: Result<T>? = null
+        runOnMainSync { resultado = runCatching(bloco) }
+        return resultado!!.getOrThrow()
+    }
+
+    private fun shell(comando: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(comando))
+            .bufferedReader().use { it.readText() }
+
+    private fun encontrarLista(view: View): ListView? {
+        if (view is ListView) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) {
+            encontrarLista(view.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+
+    companion object { private const val TAG = "MemoriaIcones" }
+}
